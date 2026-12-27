@@ -1,0 +1,422 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public-safe Asta Chamma player profile, live online presence, and online-only match statistics for leaderboards (no PII).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Remembered player display name (1-30 chars)."
+        },
+        "onlineStatus": {
+          "type": "string",
+          "enum": ["ONLINE", "IN_GAME", "OFFLINE"],
+          "description": "Real-time presence status shown to friends."
+        },
+        "currentMatchId": {
+          "type": "string",
+          "description": "Optional active match document ID."
+        },
+        "hasConfirmedName": {
+          "type": "boolean",
+          "description": "Whether the player has confirmed and locked their profile name after login."
+        },
+        "publicLeaderboard": {
+          "type": "boolean",
+          "description": "True when the public-safe profile participates in online rankings."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed online matches played."
+        },
+        "gamesWon": {
+          "type": "integer",
+          "description": "Total lifetime online matches won."
+        },
+        "totalFours": {
+          "type": "integer",
+          "description": "Total 4s rolled across online matches."
+        },
+        "totalEights": {
+          "type": "integer",
+          "description": "Total 8s rolled across online matches."
+        },
+        "totalCaptures": {
+          "type": "integer",
+          "description": "Total opponent coins/pawns captured across online matches."
+        },
+        "dayKey": {
+          "type": "string",
+          "description": "UTC date key (YYYY-MM-DD) for Player of the Day wins."
+        },
+        "dayWins": {
+          "type": "integer",
+          "description": "Online wins during dayKey."
+        },
+        "weekKey": {
+          "type": "string",
+          "description": "UTC ISO week key (YYYY-Www) for Player of the Week wins."
+        },
+        "weekWins": {
+          "type": "integer",
+          "description": "Online wins during weekKey."
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "UTC month key (YYYY-MM) for Player of the Month wins."
+        },
+        "monthWins": {
+          "type": "integer",
+          "description": "Online wins during monthKey."
+        },
+        "yearKey": {
+          "type": "string",
+          "description": "UTC year key (YYYY) for Player of the Year wins."
+        },
+        "yearWins": {
+          "type": "integer",
+          "description": "Online wins during yearKey."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update (submit FieldValue.serverTimestamp())."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last presence heartbeat (submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "onlineStatus", "createdAt", "updatedAt", "lastSeenAt"]
+    },
+    "FriendEntry": {
+      "title": "FriendEntry",
+      "description": "Saved friend entry under a user's personal friends list.",
+      "type": "object",
+      "properties": {
+        "friendUid": {
+          "type": "string",
+          "description": "UID of the friended player."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Cached display name of the friend."
+        },
+        "addedFromMatchId": {
+          "type": "string",
+          "description": "Optional match ID where players met."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when friend was added (submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when friend entry was updated (submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["friendUid", "displayName", "createdAt", "updatedAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "In-game friend request sent only while an online match is actively in progress, with 10-second acceptance timer and mutual acceptance.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "matchId": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED", "DECLINED", "EXPIRED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["senderUid", "senderName", "recipientUid", "recipientName", "matchId", "status", "createdAt", "updatedAt"]
+    },
+    "OnlineMatch": {
+      "title": "OnlineMatch",
+      "description": "Real-time cross-device Asta Chamma match supporting 2/3/4 single players or 2 teams of 2 (4 pawns per player or team) with per-player Shells/Seeds selection.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "randomPublic": { "type": "boolean" },
+        "matchMode": {
+          "type": "string",
+          "enum": ["TWO_PLAYERS", "THREE_PLAYERS", "FOUR_PLAYERS", "TWO_TEAMS"]
+        },
+        "gameLevel": {
+          "type": "string",
+          "enum": ["EASY", "MEDIUM"],
+          "description": "Difficulty level (EASY = classic Home start & 5 safe houses; MEDIUM = Ludo staging yard, 9 safe houses, capture gate, & draw rule)."
+        },
+        "maxPlayers": { "type": "integer" },
+        "diceMode": {
+          "type": "string",
+          "enum": ["COWRIE_SHELLS", "TAMARIND_SEEDS", "RANDOM_SHUFFLE"]
+        },
+        "seatDiceModes": {
+          "type": "object",
+          "description": "Per-seat preferred dice tool map (ONE..FOUR -> COWRIE_SHELLS|TAMARIND_SEEDS|RANDOM_SHUFFLE)."
+        },
+        "bonusTurnOnSpecial": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["WAITING", "ACTIVE", "FINISHED"]
+        },
+        "memberUids": { "type": "array" },
+        "seatUids": { "type": "object" },
+        "seatNames": { "type": "object" },
+        "team1Name": { "type": "string" },
+        "team2Name": { "type": "string" },
+        "currentTurn": {
+          "type": "string",
+          "enum": ["ONE", "TWO", "THREE", "FOUR"]
+        },
+        "turnPhase": {
+          "type": "string",
+          "enum": ["ROLLING", "MOVING"]
+        },
+        "turnCounter": { "type": "integer" },
+        "pendingScores": { "type": "array" },
+        "selectedScoreIndex": { "type": "integer" },
+        "pendingCaptureBonusRolls": { "type": "integer" },
+        "turnHadBonusTrigger": { "type": "boolean" },
+        "activeToolForTurn": {
+          "type": "string",
+          "enum": ["COWRIE_SHELLS", "TAMARIND_SEEDS"]
+        },
+        "lastRollScore": { "type": "integer" },
+        "lastRollTool": {
+          "type": "string",
+          "enum": ["COWRIE_SHELLS", "TAMARIND_SEEDS"]
+        },
+        "lastRollFacesUp": { "type": "array" },
+        "pieces": { "type": "array" },
+        "startedSeats": { "type": "array" },
+        "innerUnlockedSeats": {
+          "type": "array",
+          "description": "Seats/coin-set owners that have captured at least one opponent pawn in Medium Level to unlock inner-square entry."
+        },
+        "statsMap": { "type": "object" },
+        "turnHistory": { "type": "array" },
+        "winnerId": { "type": "string" },
+        "winnerName": { "type": "string" },
+        "statusMessage": { "type": "string" },
+        "highlightCaptureMessage": { "type": "string" },
+        "highlightInvalidTurnMessage": { "type": "string" },
+        "seatHeartbeats": {
+          "type": "object",
+          "description": "Map of seat (ONE..FOUR) to client epoch ms of latest active heartbeat."
+        },
+        "disconnectedSeats": {
+          "type": "object",
+          "description": "Map of seat (ONE..FOUR) to epoch ms when unexpected mid-match disconnect began (60s grace period)."
+        },
+        "abandonedSeats": {
+          "type": "array",
+          "description": "List of seats that did not return within 60 seconds and were dropped from turn order."
+        },
+        "botControlledSeats": {
+          "type": "object",
+          "description": "In 2x2 team matches, map of departed seat (ONE..FOUR) to the remaining teammate UID running a Fair Bot for that seat."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when match was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest match update."
+        }
+      },
+      "required": [
+        "hostUid",
+        "inviteCode",
+        "randomPublic",
+        "matchMode",
+        "maxPlayers",
+        "diceMode",
+        "bonusTurnOnSpecial",
+        "status",
+        "memberUids",
+        "seatUids",
+        "seatNames",
+        "team1Name",
+        "team2Name",
+        "currentTurn",
+        "turnPhase",
+        "turnCounter",
+        "pendingScores",
+        "selectedScoreIndex",
+        "pendingCaptureBonusRolls",
+        "turnHadBonusTrigger",
+        "activeToolForTurn",
+        "lastRollScore",
+        "lastRollTool",
+        "lastRollFacesUp",
+        "pieces",
+        "startedSeats",
+        "statsMap",
+        "turnHistory",
+        "statusMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FriendMatchInvite": {
+      "title": "FriendMatchInvite",
+      "description": "Direct replay or game invite sent to a saved friend or recent opponent, with 10-second acceptance timer and mutual acceptance.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "matchId": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "matchMode": {
+          "type": "string",
+          "enum": ["TWO_PLAYERS", "THREE_PLAYERS", "FOUR_PLAYERS", "TWO_TEAMS"]
+        },
+        "gameLevel": {
+          "type": "string",
+          "enum": ["EASY", "MEDIUM"]
+        },
+        "sourceMatchId": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED", "DECLINED", "EXPIRED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderUid", "senderName", "recipientUid", "matchId", "inviteCode", "matchMode", "status", "createdAt", "updatedAt"]
+    },
+    "MatchReaction": {
+      "title": "MatchReaction",
+      "description": "Live emoji reaction sent by a match participant during gameplay or victory celebration.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderSeat": {
+          "type": "string",
+          "enum": ["ONE", "TWO", "THREE", "FOUR"]
+        },
+        "senderName": { "type": "string" },
+        "emoji": { "type": "string" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderUid", "senderSeat", "senderName", "emoji", "createdAt"]
+    },
+    "VoiceParticipantState": {
+      "title": "VoiceParticipantState",
+      "description": "Per-player voice chat mute and live speaking indicator for online matches.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "seatId": {
+          "type": "string",
+          "enum": ["ONE", "TWO", "THREE", "FOUR"]
+        },
+        "displayName": { "type": "string" },
+        "isMicMuted": { "type": "boolean" },
+        "isSpeakerMuted": { "type": "boolean" },
+        "isSpeaking": { "type": "boolean" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "seatId", "displayName", "isMicMuted", "isSpeakerMuted", "isSpeaking", "updatedAt"]
+    },
+    "VoiceAudioPacket": {
+      "title": "VoiceAudioPacket",
+      "description": "Short compressed audio chunk relayed among active online match members.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderSeat": {
+          "type": "string",
+          "enum": ["ONE", "TWO", "THREE", "FOUR"]
+        },
+        "seq": { "type": "integer" },
+        "audioB64": { "type": "string" },
+        "sampleRate": { "type": "integer" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderUid", "senderSeat", "seq", "audioB64", "sampleRate", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/playerProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Public-safe player profiles, live online presence, and online match stats for rankings."
+    },
+    "/users/{userId}/friends/{friendId}": {
+      "schema": { "$ref": "#/entities/FriendEntry" },
+      "description": "Saved friends list per authenticated user."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "In-game friend requests sent during active online matches with 10-second acceptance and mutual acceptance."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/OnlineMatch" },
+      "description": "Online cross-device Asta Chamma matches for random matchmaking and invite links."
+    },
+    "/matches/{matchId}/reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/MatchReaction" },
+      "description": "Real-time emoji reactions inside an online match."
+    },
+    "/matches/{matchId}/voiceStates/{userId}": {
+      "schema": { "$ref": "#/entities/VoiceParticipantState" },
+      "description": "Participant voice chat mute and speaking status inside an online match."
+    },
+    "/matches/{matchId}/voicePackets/{packetId}": {
+      "schema": { "$ref": "#/entities/VoiceAudioPacket" },
+      "description": "Ephemeral compressed voice packets shared between match members."
+    },
+    "/friendInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/FriendMatchInvite" },
+      "description": "Direct friend invitations and replay requests with 10-second timer and mutual acceptance."
+    }
+  }
+}

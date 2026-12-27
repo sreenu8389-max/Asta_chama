@@ -1,0 +1,8 @@
+{
+  "name": "Remix Asta chamma",
+  "description": "Traditional 5x5 strategy board game for 2 players or 2 teams with cowrie shells, tamarind seeds, same rules like Jiggy, but only one change, in place of 2 pawns and 1 jiggy each player or each team has all 4 pawns. ",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

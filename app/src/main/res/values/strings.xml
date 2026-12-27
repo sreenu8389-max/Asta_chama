@@ -1,0 +1,129 @@
+<resources>
+    <string name="app_name">Asta Chamma</string>
+    <string name="subtitle_board_game">5×5 Traditional Strategy</string>
+    <string name="mode_two_players">2 Players</string>
+    <string name="mode_three_players">3 Players</string>
+    <string name="mode_four_players">4 Players</string>
+    <string name="mode_two_teams">2 Teams (2v2)</string>
+    <string name="roll_action">Roll</string>
+    <string name="rolling_action">Rolling…</string>
+    <string name="dice_shells">Shells</string>
+    <string name="dice_seeds">Seeds</string>
+    <string name="dice_shuffle">Shuffle</string>
+    <string name="rules_title">How to Play Asta Chamma</string>
+    <string name="history_title">Scoreboard &amp; Turn History</string>
+    <string name="new_match">New Match</string>
+    <string name="fair_play_notice">Strictly for Fun • Asta Chamma is a traditional family strategy game and must not be used for betting, wagering, or gambling of any kind.</string>
+    <string name="admob_interstitial_unit_id" translatable="false">ca-app-pub-6659345935296959/8872034029</string>
+    <string name="menu_rate_app">Rate Your App</string>
+    <string name="menu_rate_app_subtitle">Support us on Google Play</string>
+    <string name="menu_share_app">Share App</string>
+    <string name="menu_share_app_subtitle">Invite friends to play Asta Chamma</string>
+    <string name="share_app_chooser_title">Share Asta Chamma</string>
+    <string name="share_app_message">Play Asta Chamma — the classic 5x5 Indian strategy board game with online multiplayer, live voice chat, Fair Bot, and cowrie shells! Download on Google Play: https://play.google.com/store/apps/details?id=com.aistudio.jiggyboard.svsiwn</string>
+    <string name="exit_dialog_title">Exit Asta Chamma?</string>
+    <string name="exit_dialog_message">Do you want to exit the app? You can stay and keep playing anytime.</string>
+    <string name="exit_dialog_stay">Stay</string>
+    <string name="exit_dialog_exit">Exit</string>
+    <string name="victory_rate_app">Rate App</string>
+    <string name="play_store_package_url" translatable="false">https://play.google.com/store/apps/details?id=com.aistudio.jiggyboard.svsiwn</string>
+    <string name="play_store_market_url" translatable="false">market://details?id=com.aistudio.jiggyboard.svsiwn</string>
+    <string name="promo_varanasi_title">VARANASI</string>
+    <string name="promo_trident_rider_cd">Trident Rider icon</string>
+    <string name="players_panel_label">Players</string>
+    <string name="players_panel_expand">Show players and coins details</string>
+    <string name="players_panel_collapse">Hide players and coins details</string>
+    <string name="board_ad_contact_prefix">Contact</string>
+    <string name="board_ad_contact_email" translatable="false">ceo@123pdfworld.com</string>
+    <string name="board_ad_contact_suffix">to place your Ad here</string>
+    <string name="board_ad_contact_full">Contact ceo@123pdfworld.com to place your Ad here</string>
+    <string name="board_ad_email_subject">Asta Chamma Ad Inquiry</string>
+    <string name="board_ad_contact_cd">Contact ceo@123pdfworld.com to place your Ad here. Double tap to send email.</string>
+    <string name="board_top_vikasit" translatable="false">Vikasit Bharat Technologies</string>
+    <string name="board_bottom_123pdf" translatable="false">123pdfworld.com</string>
+
+    <!-- Premium Subscription & 7-Day Free Trial -->
+    <string name="cd_close_dialog">Close dialog</string>
+    <string name="menu_premium_title">Asta Chamma Premium</string>
+    <string name="menu_premium_subtitle">7-Day Free Trial • 3D Packs, Boards &amp; Ad-Free</string>
+    <string name="menu_premium_active_subtitle">Active Subscription • All 3D Packs Unlocked</string>
+    <string name="premium_badge_active">PREMIUM ACTIVE</string>
+    <string name="premium_badge_trial">7-DAY FREE TRIAL</string>
+    <string name="premium_title">Asta Chamma Premium</string>
+    <string name="premium_subtitle">Unlock Trident Bull Rider, Shiva Linga Warrior, Super Guardians, Turbo Mecha Cars, 3D themed arenas, Hard Level early access &amp; ad-free play.</string>
+    <string name="premium_manage_subscription">Manage on Google Play</string>
+    <string name="premium_start_trial_cta">Start 7-Day Free Trial</string>
+    <string name="premium_buy_prepaid_cta">Buy Prepaid Pass</string>
+    <string name="premium_subscribe_now_cta">Subscribe Now</string>
+    <string name="premium_restore_purchases">Restore Purchases</string>
+    <string name="premium_not_now">Not Now</string>
+    <string name="premium_trial_terms_note">7-day free trial for eligible new subscribers, then auto-renews at %1$s %2$s via Google Play unless canceled at least 24 hours before the trial or current period ends. Cancel anytime in Google Play Store → Payments &amp; subscriptions → Subscriptions.</string>
+    <string name="premium_prepaid_terms_note">One-time prepaid pass at %1$s %2$s via Google Play. Does not auto-renew; Premium access ends automatically when the pass period finishes.</string>
+    <string name="premium_auto_renew_no_trial_note">Auto-renews at %1$s %2$s via Google Play unless canceled at least 24 hours before the current period ends. Cancel anytime in Google Play Store → Payments &amp; subscriptions → Subscriptions.</string>
+    <string name="premium_discount_section_title">Preview, Admin &amp; Tester Discount Code</string>
+    <string name="premium_discount_input_label">Enter discount code</string>
+    <string name="premium_discount_apply_cta">Apply</string>
+    <string name="premium_discount_active_badge">DISCOUNT PASS ACTIVE</string>
+    <string name="premium_discount_active_title">Preview / Admin &amp; Tester Access Active</string>
+    <string name="premium_discount_active_subtitle">Unlocked via discount code %1$s. All 3D coin packs, themed boards, and ad-free play are enabled.</string>
+    <string name="premium_discount_remove_cta">Remove Discount Code</string>
+    <string name="menu_privacy_terms">Privacy Policy &amp; Terms</string>
+    <string name="menu_privacy_terms_subtitle">Data safety, renewal &amp; cancellation terms</string>
+    <string name="legal_dialog_title">Privacy Policy &amp; Terms</string>
+    <string name="legal_dialog_subtitle">Asta Chamma • Vikasit Bharat Technologies</string>
+    <string name="legal_tab_privacy">Privacy Policy</string>
+    <string name="legal_tab_terms">Subscription Terms</string>
+    <string name="legal_request_data_deletion">Request Account &amp; Data Deletion</string>
+    <string name="legal_open_web_version">Web Policy</string>
+    <string name="privacy_policy_web_url" translatable="false">https://123pdfworld.com/astachamma/privacy-policy</string>
+    <string name="data_deletion_email_subject">Asta Chamma Account &amp; Data Deletion Request</string>
+    <string name="menu_notifications_title">Notifications &amp; Alerts</string>
+    <string name="menu_notifications_subtitle">Updates, friend requests, challenges &amp; news</string>
+    <string name="notifications_dialog_title">Notifications</string>
+    <string name="notifications_dialog_subtitle">Stay updated on matches, friends &amp; announcements</string>
+    <string name="notifications_tab_inbox">Inbox</string>
+    <string name="notifications_tab_settings">Alert Settings</string>
+    <string name="notifications_enable_title">Enable Push Notifications</string>
+    <string name="notifications_enable_body">Allow alerts so you never miss friend requests, match challenges, updates, or tournament announcements.</string>
+    <string name="notifications_enable_cta">Allow Alerts</string>
+    <string name="notifications_open_settings_cta">Open Settings</string>
+    <string name="notifications_mark_all_read">Mark all read</string>
+    <string name="notifications_empty_title">You\'re all caught up!</string>
+    <string name="notifications_empty_body">New app updates, friend requests, match challenges, and announcements will appear here.</string>
+    <string name="notifications_master_label">Push Notifications</string>
+    <string name="notifications_master_desc">Turn all Asta Chamma alerts on or off</string>
+    <string name="notifications_cd_bell">Open notifications and alerts</string>
+
+    <!-- Hard Level (Pedda Asta Chamma) -->
+    <string name="hard_level_chip_label">Hard • PRO</string>
+    <string name="hard_level_badge">PREMIUM • 9×9 PRO</string>
+    <string name="hard_level_title">Hard Level: Pedda Asta Chamma</string>
+    <string name="hard_level_coming_soon_body">Play the 9×9 Pedda Asta Chamma board in Gold or Silver! Direct Home start with 8 pawns &amp; 8 shells/seeds, 2/3/4 &amp; 2×2 play, bonus rolls on 4, 6, 8, 11 &amp; 16, and 1 can be 1 or 11 (11 gives a bonus roll; 2 stays 2). Pawns circle the outer ring until 1 kill unlocks the diagonal jump into inner circles. Form Big Juvva (×4) then Chinna Juvva (×2) at your Zuvva point (Z). Score 7 cannot kill and cancels a pending kill &amp; bonus turn.</string>
+    <string name="hard_level_got_it">Got It</string>
+
+    <!-- Online Disconnect 60s Grace Period & 2x2 Bot Takeover -->
+    <string name="disconnect_waiting_banner">%1$s disconnected — waiting %2$ds for return…</string>
+    <string name="disconnect_teammate_bot_title">Teammate Disconnected</string>
+    <string name="disconnect_teammate_bot_body">%1$s did not return within 1 minute. Would you like to continue this 2×2 team match with a Fair Bot playing as your teammate?</string>
+    <string name="disconnect_teammate_bot_accept">Continue with Fair Bot</string>
+    <string name="disconnect_teammate_bot_decline">End Match</string>
+    <string name="leave_online_match_title">Leave Online Match?</string>
+    <string name="leave_online_match_body">This match is in progress. If you leave now, your seat will be held for 1 minute so you can return before the match continues or ends.</string>
+    <string name="leave_online_match_stay">Stay in Match</string>
+    <string name="leave_online_match_confirm">Leave (60s Hold)</string>
+
+    <!-- Hard Level Zoom Controls -->
+    <string name="hard_zoom_auto_label">Auto-Zoom</string>
+    <string name="hard_zoom_reset_label">Reset</string>
+    <string name="hard_zoom_expand_label">Expand</string>
+    <string name="hard_zoom_expanded_title">Pedda Asta Chamma (9×9)</string>
+    <string name="hard_zoom_hint">Pinch to zoom up to 2.5×, drag to pan, or double-tap to reset.</string>
+
+    <!-- Single Active Device Session -->
+    <string name="session_takeover_title">Log Out Other Device?</string>
+    <string name="session_takeover_body">Your account is currently signed in on %1$s (%2$s). Only 1 active login is allowed at a time. Continue here to log out the other device?</string>
+    <string name="session_takeover_confirm">Log Out Other Device</string>
+    <string name="session_takeover_cancel">Cancel &amp; Sign Out</string>
+    <string name="session_forced_logout_title">Signed Out</string>
+    <string name="session_forced_logout_ok">OK</string>
+</resources>

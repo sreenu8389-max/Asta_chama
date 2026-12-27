@@ -1,0 +1,81 @@
+name: Build & Deploy Web App (123pdfworld.com)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    paths:
+      - "web/**"
+      - "app/src/main/res/drawable-nodpi/board_hard_*.jpg"
+      - "app/src/main/res/drawable-nodpi/medium_board_wood.jpg"
+      - ".github/workflows/web-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "web-deploy"
+  cancel-in-progress: true
+
+jobs:
+  build-web:
+    name: Build Web App Bundle
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    env:
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      VITE_FIREBASE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID || 'ai-studio-android-jiggy-aec52404-4d50-4a7d-9de9-1262076266b6' }}
+      VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || '/astachamma/' }}
+      VITE_WINDOWS_EXE_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Web Dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck Web App
+        run: npm run typecheck
+
+      - name: Build Production Web Bundle
+        run: npm run build
+
+      - name: Upload Web Bundle Artifact (for 123pdfworld.com)
+        uses: actions/upload-artifact@v4
+        with:
+          name: asta-chamma-web-dist
+          path: web/dist
+          if-no-files-found: error
+
+      - name: Upload GitHub Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    needs: build-web
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4

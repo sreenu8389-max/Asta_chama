@@ -1,0 +1,26 @@
+{
+  "name": "asta-chamma-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Asta Chamma & Pedda Asta Chamma (9x9) Web Client for 123pdfworld.com",
+  "scripts": {
+    "assets": "node scripts/copy-assets.mjs",
+    "dev": "npm run assets && vite",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run assets && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "firebase": "^11.3.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}
