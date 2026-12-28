@@ -1,8 +1,11 @@
-export type GameLevel = 'EASY' | 'HARD';
+export type GameLevel = 'EASY' | 'MEDIUM' | 'HARD';
 export type MatchMode = 'TWO_PLAYERS' | 'THREE_PLAYERS' | 'FOUR_PLAYERS' | 'TWO_TEAMS';
+export type DiceMode = 'COWRIE_SHELLS' | 'TAMARIND_SEEDS' | 'RANDOM_SHUFFLE';
+export type ResolvedDiceTool = 'COWRIE_SHELLS' | 'TAMARIND_SEEDS';
 export type PlayerId = 'ONE' | 'TWO' | 'THREE' | 'FOUR';
 export type HardBoardFinish = 'GOLD' | 'SILVER';
 export type JuvvaRank = 'NONE' | 'SMALL' | 'BIG';
+export type CoinStyle = 'LACQUERED_CROWN' | 'ROYAL_LOTUS' | 'SHIELD_CREST' | 'MECHA_CAR';
 
 export interface Coord {
   r: number;
@@ -27,13 +30,30 @@ export interface LegalMove {
   juvvaRank: JuvvaRank;
 }
 
+export interface TurnHistoryItem {
+  id: string;
+  turn: number;
+  player: PlayerId;
+  tool: ResolvedDiceTool;
+  score: number;
+  summary: string;
+}
+
 export const HARD_RING0_SIZE = 32;
+export const EASY_RING0_SIZE = 16;
 export const HARD_JUVVA_POINT_INDEX = 68;
 export const HARD_GOAL_INDEX = 80;
 export const EASY_GOAL_INDEX = 24;
 
 export const HARD_BONUS_SCORES = new Set([4, 6, 8, 11, 16]);
 export const EASY_BONUS_SCORES = new Set([4, 8]);
+
+// 1-Month Free PRO Launching & New Year Offer (valid through Jan 31, 2027 23:59:59 UTC)
+export const NEW_YEAR_PROMO_END_MS = Date.UTC(2027, 0, 31, 23, 59, 59, 999);
+
+export function isNewYearLaunchPromoActive(nowMs = Date.now()): boolean {
+  return nowMs <= NEW_YEAR_PROMO_END_MS;
+}
 
 export const PLAYER_COLORS: Record<PlayerId, string> = {
   ONE: '#d32f2f',
@@ -42,11 +62,18 @@ export const PLAYER_COLORS: Record<PlayerId, string> = {
   FOUR: '#ef6c00'
 };
 
-export const PLAYER_LABELS: Record<PlayerId, string> = {
-  ONE: 'Red (P1)',
-  TWO: 'Blue (P2)',
-  THREE: 'Green (P3)',
-  FOUR: 'Orange (P4)'
+export const PLAYER_DEFAULT_NAMES: Record<PlayerId, string> = {
+  ONE: 'Player 1',
+  TWO: 'Player 2',
+  THREE: 'Player 3',
+  FOUR: 'Player 4'
+};
+
+export const COIN_GLYPHS: Record<CoinStyle, string> = {
+  LACQUERED_CROWN: '♛',
+  ROYAL_LOTUS: '✿',
+  SHIELD_CREST: '⛨',
+  MECHA_CAR: '◆'
 };
 
 const EASY_P1_PATH: Coord[] = [
@@ -59,7 +86,7 @@ const EASY_P1_PATH: Coord[] = [
 
 const HARD_P1_PATH: Coord[] = (() => {
   const list: Coord[] = [];
-  // Ring 0 (0..31): bottom-center (8,4) CCW to (8,3)
+  // Ring 0 (0..31): bottom-center (8,4) CCW around outer border to (8,3)
   for (let c = 4; c <= 8; c++) list.push({ r: 8, c });
   for (let r = 7; r >= 0; r--) list.push({ r, c: 8 });
   for (let c = 7; c >= 0; c--) list.push({ r: 0, c });
@@ -85,7 +112,11 @@ const HARD_P1_PATH: Coord[] = (() => {
 })();
 
 export const EASY_SAFE_KEYS = new Set(['0,2', '2,0', '2,4', '4,2', '2,2']);
-
+export const MEDIUM_SAFE_KEYS = new Set([
+  '0,2', '2,0', '2,4', '4,2',
+  '1,1', '1,3', '3,1', '3,3',
+  '2,2'
+]);
 export const HARD_SAFE_KEYS = new Set([
   '0,0', '0,4', '0,8',
   '1,1', '1,3', '1,5', '1,7',
@@ -98,6 +129,12 @@ export const HARD_SAFE_KEYS = new Set([
   '8,0', '8,4', '8,8'
 ]);
 
+export function safeKeysFor(level: GameLevel): Set<string> {
+  if (level === 'HARD') return HARD_SAFE_KEYS;
+  if (level === 'MEDIUM') return MEDIUM_SAFE_KEYS;
+  return EASY_SAFE_KEYS;
+}
+
 export function coordKey(c: Coord): string {
   return `${c.r},${c.c}`;
 }
@@ -108,6 +145,10 @@ export function gridSizeFor(level: GameLevel): number {
 
 export function goalIndexFor(level: GameLevel): number {
   return level === 'HARD' ? HARD_GOAL_INDEX : EASY_GOAL_INDEX;
+}
+
+export function pawnsPerPlayerFor(level: GameLevel): number {
+  return level === 'HARD' ? 8 : 4;
 }
 
 export function pathFor(player: PlayerId, level: GameLevel): Coord[] {
@@ -151,7 +192,7 @@ export function isFriendly(a: PlayerId, b: PlayerId, mode: MatchMode): boolean {
 
 export function createInitialPieces(mode: MatchMode, level: GameLevel): Piece[] {
   const players = activePlayersFor(mode);
-  const count = level === 'HARD' ? 8 : 4;
+  const count = pawnsPerPlayerFor(level);
   const pieces: Piece[] = [];
   for (const owner of players) {
     for (let i = 0; i < count; i++) {
@@ -167,17 +208,28 @@ export function createInitialPieces(mode: MatchMode, level: GameLevel): Piece[] 
   return pieces;
 }
 
-export function rollDice(level: GameLevel): { facesUp: boolean[]; rawScore: number; choices: number[] } {
+export function resolveDiceTool(diceMode: DiceMode): ResolvedDiceTool {
+  if (diceMode === 'RANDOM_SHUFFLE') {
+    return Math.random() < 0.5 ? 'COWRIE_SHELLS' : 'TAMARIND_SEEDS';
+  }
+  return diceMode;
+}
+
+export function rollDice(
+  level: GameLevel,
+  diceMode: DiceMode
+): { tool: ResolvedDiceTool; facesUp: boolean[]; rawScore: number; choices: number[] } {
+  const tool = resolveDiceTool(diceMode);
   const diceCount = level === 'HARD' ? 8 : 4;
   const facesUp = Array.from({ length: diceCount }, () => Math.random() < 0.5);
   const up = facesUp.filter(Boolean).length;
   if (level === 'HARD') {
     const rawScore = up === 0 ? 16 : up;
     const choices = up === 1 ? [1, 11] : [rawScore];
-    return { facesUp, rawScore, choices };
+    return { tool, facesUp, rawScore, choices };
   }
   const rawScore = up === 0 ? 8 : up;
-  return { facesUp, rawScore, choices: [rawScore] };
+  return { tool, facesUp, rawScore, choices: [rawScore] };
 }
 
 export function isBonusScore(score: number, level: GameLevel): boolean {
@@ -198,20 +250,16 @@ export function computeLegalMoves(
 ): LegalMove[] {
   const path = pathFor(owner, level);
   const goalIdx = goalIndexFor(level);
-  const safeSet = level === 'HARD' ? HARD_SAFE_KEYS : EASY_SAFE_KEYS;
+  const safeSet = safeKeysFor(level);
   const myPieces = pieces.filter((p) => p.owner === owner && p.pathIndex < goalIdx);
   const unlocked = innerUnlocked.has(owner);
 
-  // Juvva progress constraints on Hard level
   const bigPieces = myPieces.filter((p) => p.juvvaRank === 'BIG');
   const smallPieces = myPieces.filter((p) => p.juvvaRank === 'SMALL');
   const maxBigIdx = bigPieces.length ? Math.max(...bigPieces.map((p) => p.pathIndex)) : null;
   const maxSmallIdx = smallPieces.length ? Math.max(...smallPieces.map((p) => p.pathIndex)) : null;
-
-  const hasBigFormed =
-    pieces.some((p) => p.owner === owner && p.juvvaRank === 'BIG');
-  const hasSmallFormed =
-    pieces.some((p) => p.owner === owner && p.juvvaRank === 'SMALL');
+  const hasBigFormed = pieces.some((p) => p.owner === owner && p.juvvaRank === 'BIG');
+  const hasSmallFormed = pieces.some((p) => p.owner === owner && p.juvvaRank === 'SMALL');
 
   const moves: LegalMove[] = [];
   const seenGroups = new Set<string>();
@@ -227,7 +275,6 @@ export function computeLegalMoves(
         ? myPieces.filter((m) => m.juvvaGroupId === p.juvvaGroupId)
         : [p];
 
-    // Hard rule: Juvva movement divisors & step conversion
     let effectiveSteps = score;
     if (level === 'HARD') {
       if (p.juvvaRank === 'BIG') {
@@ -241,20 +288,26 @@ export function computeLegalMoves(
 
     let targetIndex = p.pathIndex + effectiveSteps;
 
-    // Hard rule: loop outer Ring 0 continuously until 1 kill unlocks diagonal jump (8,3)->(7,1)
-    if (level === 'HARD' && p.pathIndex < HARD_RING0_SIZE && !unlocked) {
-      targetIndex = (p.pathIndex + effectiveSteps) % HARD_RING0_SIZE;
-    } else if (level === 'HARD' && p.juvvaRank === 'NONE' && p.pathIndex <= HARD_JUVVA_POINT_INDEX) {
-      // Cannot pass Zuvva point individually while Big or Small Juvva still needs to be formed
-      if (!hasBigFormed || !hasSmallFormed) {
-        if (p.pathIndex === HARD_JUVVA_POINT_INDEX) continue;
-        if (targetIndex > HARD_JUVVA_POINT_INDEX) continue;
+    if (level === 'HARD') {
+      // Rule 3: Without at least 1 kill, pawns keep circling outer Ring 0 (0..31)
+      if (p.pathIndex < HARD_RING0_SIZE && !unlocked) {
+        targetIndex = (p.pathIndex + effectiveSteps) % HARD_RING0_SIZE;
+      } else if (p.juvvaRank === 'NONE' && p.pathIndex <= HARD_JUVVA_POINT_INDEX) {
+        if (!hasBigFormed || !hasSmallFormed) {
+          if (p.pathIndex === HARD_JUVVA_POINT_INDEX) continue;
+          if (targetIndex > HARD_JUVVA_POINT_INDEX) continue;
+        }
+      }
+    } else {
+      // Easy & Medium 5x5: require at least 1 capture before entering inner ring (index >= 16)
+      if (!unlocked && targetIndex >= EASY_RING0_SIZE) {
+        targetIndex = (p.pathIndex + effectiveSteps) % EASY_RING0_SIZE;
       }
     }
 
     if (targetIndex > goalIdx) continue;
 
-    // Hard rule: neither single pawn nor small juvva can move ahead of Big Juvva; single cannot pass Small Juvva
+    // Hard ordering rule: single/small cannot pass Big Juvva; single cannot pass Small Juvva
     if (level === 'HARD' && targetIndex < goalIdx) {
       if (p.juvvaRank !== 'BIG' && maxBigIdx !== null && targetIndex > maxBigIdx) continue;
       if (p.juvvaRank === 'NONE' && maxSmallIdx !== null && targetIndex > maxSmallIdx) continue;
@@ -265,9 +318,7 @@ export function computeLegalMoves(
     const isSafe = safeSet.has(tKey);
     const isGoal = targetIndex === goalIdx;
 
-    // Hard rule: no different ranks can cohabit a non-safe cell
     if (level === 'HARD' && !isSafe && !isGoal) {
-      const myRank = p.juvvaRank;
       const friendlyOnTarget = pieces.filter(
         (other) =>
           other.owner === owner &&
@@ -275,10 +326,9 @@ export function computeLegalMoves(
           !movingMembers.some((m) => m.id === other.id) &&
           coordKey(path[other.pathIndex]) === tKey
       );
-      if (friendlyOnTarget.some((o) => o.juvvaRank !== myRank)) continue;
+      if (friendlyOnTarget.some((o) => o.juvvaRank !== p.juvvaRank)) continue;
     }
 
-    // Opponents on target
     const capturesIds: string[] = [];
     if (!isSafe && !isGoal) {
       const enemiesOnTarget = pieces.filter(
@@ -288,7 +338,6 @@ export function computeLegalMoves(
           coordKey(pathFor(other.owner, level)[other.pathIndex]) === tKey
       );
       if (enemiesOnTarget.length > 0) {
-        // Hard rule: score 7 cannot be used to kill
         if (level === 'HARD' && score === 7) continue;
         const myStrength = rankStrength(p.juvvaRank);
         const strongestEnemy = Math.max(...enemiesOnTarget.map((e) => rankStrength(e.juvvaRank)));
@@ -330,7 +379,6 @@ export function applyMove(
     return p;
   });
 
-  // Form Big Juvva (4 pawns) then Chinna Juvva (2 pawns) at Zuvva point (68)
   let formedJuvva: JuvvaRank | null = null;
   if (level === 'HARD' && move.targetIndex === HARD_JUVVA_POINT_INDEX) {
     const hasBig = nextPieces.some((p) => p.owner === owner && p.juvvaRank === 'BIG');
@@ -354,4 +402,27 @@ export function applyMove(
   }
 
   return { nextPieces, formedJuvva };
+}
+
+/** Fair heuristic Bot AI shared by Web & Windows clients. */
+export function chooseBotMove(moves: LegalMove[], level: GameLevel): LegalMove {
+  const safeSet = safeKeysFor(level);
+  return [...moves].sort((a, b) => {
+    const score = (m: LegalMove): number => {
+      let s = m.targetIndex * 2;
+      if (m.isGoal) s += 1000;
+      if (m.capturesIds.length > 0) s += 300 + m.capturesIds.length * 100;
+      if (safeSet.has(coordKey(m.targetCoord))) s += 45;
+      if (level === 'HARD' && m.targetIndex === HARD_JUVVA_POINT_INDEX) s += 140;
+      if (m.juvvaRank === 'BIG') s += 35;
+      if (m.juvvaRank === 'SMALL') s += 20;
+      return s;
+    };
+    return score(b) - score(a);
+  })[0];
+}
+
+export function nextPlayer(current: PlayerId, mode: MatchMode): PlayerId {
+  const list = activePlayersFor(mode);
+  return list[(list.indexOf(current) + 1) % list.length];
 }

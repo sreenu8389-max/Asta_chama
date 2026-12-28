@@ -319,7 +319,6 @@ data class JiggyUiState(
     val boardStyle: BoardStyle = BoardStyle.GREEN_MARBLE_BRASS,
     val coinStyle: CoinStyle = CoinStyle.LACQUERED_CROWN,
     val hardBoardFinish: HardBoardFinish = HardBoardFinish.GOLD,
-    val hardBoardAutoZoom: Boolean = true,
     val pendingRollChoiceOptions: List<Int> = emptyList(),
     val showAppearanceDialog: Boolean = false,
     // Premium Subscription & Hard Level (Pedda Asta Chamma) preview

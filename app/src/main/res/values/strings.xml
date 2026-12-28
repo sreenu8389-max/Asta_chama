@@ -112,12 +112,10 @@
     <string name="leave_online_match_stay">Stay in Match</string>
     <string name="leave_online_match_confirm">Leave (60s Hold)</string>
 
-    <!-- Hard Level Zoom Controls -->
-    <string name="hard_zoom_auto_label">Auto-Zoom</string>
-    <string name="hard_zoom_reset_label">Reset</string>
-    <string name="hard_zoom_expand_label">Expand</string>
-    <string name="hard_zoom_expanded_title">Pedda Asta Chamma (9×9)</string>
-    <string name="hard_zoom_hint">Pinch to zoom up to 2.5×, drag to pan, or double-tap to reset.</string>
+    <!-- New Year Launch Offer: 1 Month Free PRO -->
+    <string name="promo_new_year_badge">NEW YEAR OFFER • FREE PRO</string>
+    <string name="promo_new_year_title">1 Month Free PRO for Everyone!</string>
+    <string name="promo_new_year_subtitle">Celebrate the launch &amp; New Year! All 3D coin packs, themed boards, Hard 9×9 Gold &amp; Silver, and ad-free play are FREE until Jan 31, 2027. No card required · Does not auto-renew.</string>
 
     <!-- Single Active Device Session -->
     <string name="session_takeover_title">Log Out Other Device?</string>

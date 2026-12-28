@@ -179,7 +179,6 @@ class JiggyViewModel(
                         boardStyle = safeBoardStyle,
                         coinStyle = safeCoinStyle,
                         hardBoardFinish = remembered.hardBoardFinish,
-                        hardBoardAutoZoom = remembered.hardBoardAutoZoom,
                         isPremiumSubscribed = isPremium
                     )
                 } else {
@@ -192,7 +191,6 @@ class JiggyViewModel(
                             boardStyle = safeBoardStyle,
                             coinStyle = safeCoinStyle,
                             hardBoardFinish = remembered.hardBoardFinish,
-                            hardBoardAutoZoom = remembered.hardBoardAutoZoom,
                             isPremiumSubscribed = isPremium
                         )
                     }
@@ -223,7 +221,6 @@ class JiggyViewModel(
         boardStyle: BoardStyle = BoardStyle.GREEN_MARBLE_BRASS,
         coinStyle: CoinStyle = CoinStyle.LACQUERED_CROWN,
         hardBoardFinish: HardBoardFinish = HardBoardFinish.GOLD,
-        hardBoardAutoZoom: Boolean = true,
         isPremiumSubscribed: Boolean = false
     ): JiggyUiState {
         pendingRolls = emptyList()
@@ -289,7 +286,6 @@ class JiggyViewModel(
             boardStyle = boardStyle,
             coinStyle = coinStyle,
             hardBoardFinish = hardBoardFinish,
-            hardBoardAutoZoom = hardBoardAutoZoom,
             pendingRollChoiceOptions = emptyList(),
             isPremiumSubscribed = isPremiumSubscribed
         )
@@ -578,7 +574,6 @@ class JiggyViewModel(
                     boardStyle = safeBoard,
                     coinStyle = safeCoin,
                     hardBoardFinish = remembered.hardBoardFinish,
-                    hardBoardAutoZoom = remembered.hardBoardAutoZoom,
                     isPremiumSubscribed = currentPremium
                 )
             } else {
@@ -592,7 +587,6 @@ class JiggyViewModel(
                     boardStyle = cur.boardStyle,
                     coinStyle = cur.coinStyle,
                     hardBoardFinish = cur.hardBoardFinish,
-                    hardBoardAutoZoom = cur.hardBoardAutoZoom,
                     isPremiumSubscribed = currentPremium
                 )
             }
@@ -2315,13 +2309,6 @@ class JiggyViewModel(
         _uiState.update { it.copy(hardBoardFinish = finish) }
         viewModelScope.launch {
             prefsRepository?.saveHardBoardFinish(finish)
-        }
-    }
-
-    fun setHardBoardAutoZoom(enabled: Boolean) {
-        _uiState.update { it.copy(hardBoardAutoZoom = enabled) }
-        viewModelScope.launch {
-            prefsRepository?.saveHardBoardAutoZoom(enabled)
         }
     }
 

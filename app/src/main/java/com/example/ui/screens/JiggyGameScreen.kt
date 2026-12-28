@@ -37,17 +37,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,7 +60,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -81,8 +76,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.model.BoardCoord
 import com.example.model.DiceMode
 import com.example.model.GameLevel
@@ -116,7 +109,6 @@ fun JiggyGameScreen(
     onSelectPendingScore: (Int) -> Unit,
     onSelectRollChoice: (Int) -> Unit = {},
     onSelectHardBoardFinish: (com.example.model.HardBoardFinish) -> Unit = {},
-    onToggleHardBoardAutoZoom: (Boolean) -> Unit = {},
     onBoardCellClick: (BoardCoord) -> Unit,
     onPieceClick: (String) -> Unit,
     onOpenSetup: (Boolean) -> Unit,
@@ -157,18 +149,10 @@ fun JiggyGameScreen(
         (uiState.isOnlineMatch && uiState.onlineMatchStatus == OnlineMatchStatus.ACTIVE)
 
     var showSidePlayersPanel by remember { mutableStateOf(false) }
-    var hardZoomResetTick by remember { mutableIntStateOf(0) }
-    var showExpandedHardBoard by remember { mutableStateOf(false) }
 
     LaunchedEffect(isPlayInProgress) {
         if (!isPlayInProgress) {
             showSidePlayersPanel = false
-        }
-    }
-
-    LaunchedEffect(uiState.gameLevel) {
-        if (uiState.gameLevel != GameLevel.HARD) {
-            showExpandedHardBoard = false
         }
     }
 
@@ -189,58 +173,37 @@ fun JiggyGameScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1.22f)
                         .fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
+                    Board3DView(
+                        pieces = uiState.pieces,
+                        activePlayers = uiState.activePlayers,
+                        matchMode = uiState.matchMode,
+                        gameLevel = uiState.gameLevel,
+                        hardBoardFinish = uiState.hardBoardFinish,
+                        innerUnlockedPlayers = uiState.innerUnlockedPlayers,
+                        currentTurn = uiState.currentTurn,
+                        legalMoves = uiState.legalMoves,
+                        selectedPieceId = uiState.selectedPieceId,
+                        boardStyle = uiState.boardStyle,
+                        coinStyle = uiState.coinStyle,
+                        perspectiveSeat = boardPerspectiveSeat,
+                        activeMoveAnimation = uiState.activeMoveAnimation,
+                        activeGoalCelebration = uiState.activeGoalCelebration,
+                        onCellClick = onBoardCellClick,
+                        onPieceClick = onPieceClick,
                         modifier = Modifier
-                            .weight(1f, fill = false)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Board3DView(
-                            pieces = uiState.pieces,
-                            activePlayers = uiState.activePlayers,
-                            matchMode = uiState.matchMode,
-                            gameLevel = uiState.gameLevel,
-                            hardBoardFinish = uiState.hardBoardFinish,
-                            hardBoardAutoZoom = uiState.hardBoardAutoZoom,
-                            resetZoomTrigger = hardZoomResetTick,
-                            innerUnlockedPlayers = uiState.innerUnlockedPlayers,
-                            currentTurn = uiState.currentTurn,
-                            legalMoves = uiState.legalMoves,
-                            selectedPieceId = uiState.selectedPieceId,
-                            boardStyle = uiState.boardStyle,
-                            coinStyle = uiState.coinStyle,
-                            perspectiveSeat = boardPerspectiveSeat,
-                            activeMoveAnimation = uiState.activeMoveAnimation,
-                            activeGoalCelebration = uiState.activeGoalCelebration,
-                            onCellClick = onBoardCellClick,
-                            onPieceClick = onPieceClick,
-                            modifier = Modifier
-                                .widthIn(max = 620.dp)
-                                .padding(4.dp)
-                        )
-                        FloatingEmojiOverlay(
-                            reactions = uiState.activeReactions,
-                            matchMode = uiState.matchMode
-                        )
-                    }
-                    if (uiState.gameLevel == GameLevel.HARD) {
-                        HardBoardZoomToolbar(
-                            autoZoomEnabled = uiState.hardBoardAutoZoom,
-                            onToggleAutoZoom = { onToggleHardBoardAutoZoom(!uiState.hardBoardAutoZoom) },
-                            onResetZoom = { hardZoomResetTick++ },
-                            onExpandBoard = { showExpandedHardBoard = true },
-                            modifier = Modifier
-                                .widthIn(max = 620.dp)
-                                .padding(top = 4.dp)
-                        )
-                    }
+                            .widthIn(max = 620.dp)
+                            .padding(4.dp)
+                    )
+                    FloatingEmojiOverlay(
+                        reactions = uiState.activeReactions,
+                        matchMode = uiState.matchMode
+                    )
                 }
 
                 Column(
@@ -501,8 +464,6 @@ fun JiggyGameScreen(
                         matchMode = uiState.matchMode,
                         gameLevel = uiState.gameLevel,
                         hardBoardFinish = uiState.hardBoardFinish,
-                        hardBoardAutoZoom = uiState.hardBoardAutoZoom,
-                        resetZoomTrigger = hardZoomResetTick,
                         innerUnlockedPlayers = uiState.innerUnlockedPlayers,
                         currentTurn = uiState.currentTurn,
                         legalMoves = uiState.legalMoves,
@@ -519,18 +480,6 @@ fun JiggyGameScreen(
                     FloatingEmojiOverlay(
                         reactions = uiState.activeReactions,
                         matchMode = uiState.matchMode
-                    )
-                }
-
-                if (uiState.gameLevel == GameLevel.HARD) {
-                    HardBoardZoomToolbar(
-                        autoZoomEnabled = uiState.hardBoardAutoZoom,
-                        onToggleAutoZoom = { onToggleHardBoardAutoZoom(!uiState.hardBoardAutoZoom) },
-                        onResetZoom = { hardZoomResetTick++ },
-                        onExpandBoard = { showExpandedHardBoard = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 540.dp)
                     )
                 }
 
@@ -863,19 +812,6 @@ fun JiggyGameScreen(
             }
         }
     }
-    }
-
-    if (showExpandedHardBoard && uiState.gameLevel == GameLevel.HARD) {
-        ExpandedHardBoardDialog(
-            uiState = uiState,
-            boardPerspectiveSeat = boardPerspectiveSeat,
-            resetZoomTrigger = hardZoomResetTick,
-            onToggleAutoZoom = { onToggleHardBoardAutoZoom(!uiState.hardBoardAutoZoom) },
-            onResetZoom = { hardZoomResetTick++ },
-            onCellClick = onBoardCellClick,
-            onPieceClick = onPieceClick,
-            onDismiss = { showExpandedHardBoard = false }
-        )
     }
 }
 
@@ -1283,234 +1219,6 @@ private fun HardBoardFinishToggleRow(
                     .heightIn(min = 48.dp)
                     .testTag("hard_finish_${finish.name.lowercase()}")
             )
-        }
-    }
-}
-
-@Composable
-private fun HardBoardZoomToolbar(
-    autoZoomEnabled: Boolean,
-    onToggleAutoZoom: () -> Unit,
-    onResetZoom: () -> Unit,
-    onExpandBoard: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FilterChip(
-            selected = autoZoomEnabled,
-            onClick = onToggleAutoZoom,
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.ZoomIn,
-                    contentDescription = "Toggle automatic zoom on move",
-                    modifier = Modifier.size(16.dp)
-                )
-            },
-            label = {
-                Text(
-                    text = stringResource(R.string.hard_zoom_auto_label),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = Color(0xFFB8860B),
-                selectedLabelColor = Color.White,
-                selectedLeadingIconColor = Color.White
-            ),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("hard_auto_zoom_chip")
-        )
-        OutlinedButton(
-            onClick = onResetZoom,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("hard_zoom_reset_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.RestartAlt,
-                contentDescription = "Reset board zoom",
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = stringResource(R.string.hard_zoom_reset_label),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
-        FilledTonalButton(
-            onClick = onExpandBoard,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("hard_board_expand_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.OpenInFull,
-                contentDescription = "Expand 9x9 board full screen",
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = stringResource(R.string.hard_zoom_expand_label),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun ExpandedHardBoardDialog(
-    uiState: JiggyUiState,
-    boardPerspectiveSeat: PlayerId?,
-    resetZoomTrigger: Int,
-    onToggleAutoZoom: () -> Unit,
-    onResetZoom: () -> Unit,
-    onCellClick: (BoardCoord) -> Unit,
-    onPieceClick: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false
-        )
-    ) {
-        BackHandler(onBack = onDismiss)
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.hard_zoom_expanded_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("hard_board_expand_close_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.cd_close_dialog)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = uiState.hardBoardAutoZoom,
-                        onClick = onToggleAutoZoom,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.ZoomIn,
-                                contentDescription = "Toggle automatic zoom on move",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = stringResource(R.string.hard_zoom_auto_label),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFFB8860B),
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("hard_expanded_auto_zoom_chip")
-                    )
-                    OutlinedButton(
-                        onClick = onResetZoom,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("hard_expanded_reset_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RestartAlt,
-                            contentDescription = "Reset board zoom",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.hard_zoom_reset_label),
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.hard_zoom_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Board3DView(
-                        pieces = uiState.pieces,
-                        activePlayers = uiState.activePlayers,
-                        matchMode = uiState.matchMode,
-                        gameLevel = uiState.gameLevel,
-                        hardBoardFinish = uiState.hardBoardFinish,
-                        hardBoardAutoZoom = uiState.hardBoardAutoZoom,
-                        resetZoomTrigger = resetZoomTrigger,
-                        innerUnlockedPlayers = uiState.innerUnlockedPlayers,
-                        currentTurn = uiState.currentTurn,
-                        legalMoves = uiState.legalMoves,
-                        selectedPieceId = uiState.selectedPieceId,
-                        boardStyle = uiState.boardStyle,
-                        coinStyle = uiState.coinStyle,
-                        perspectiveSeat = boardPerspectiveSeat,
-                        activeMoveAnimation = uiState.activeMoveAnimation,
-                        activeGoalCelebration = uiState.activeGoalCelebration,
-                        onCellClick = onCellClick,
-                        onPieceClick = onPieceClick,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
         }
     }
 }

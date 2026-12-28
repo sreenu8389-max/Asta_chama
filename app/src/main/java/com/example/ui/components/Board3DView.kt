@@ -2,19 +2,14 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,10 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,10 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -287,8 +276,6 @@ fun Board3DView(
     modifier: Modifier = Modifier,
     gameLevel: GameLevel = GameLevel.EASY,
     hardBoardFinish: HardBoardFinish = HardBoardFinish.GOLD,
-    hardBoardAutoZoom: Boolean = true,
-    resetZoomTrigger: Int = 0,
     innerUnlockedPlayers: Set<PlayerId> = emptySet(),
     boardStyle: BoardStyle = BoardStyle.CARVED_TEAK_IVORY,
     coinStyle: CoinStyle = CoinStyle.LACQUERED_CROWN,
@@ -372,103 +359,18 @@ fun Board3DView(
             }
             val boardResId = if (isGold) R.drawable.board_hard_gold else R.drawable.board_hard_silver
             val hardGrid = JiggyEngine.HARD_GRID_SIZE
-            val density = LocalDensity.current
-            val boardSizePx = with(density) { boardSize.toPx() }
-            val gridAreaPx = with(density) { gridAreaSize.toPx() }
 
-            var manualScale by remember(resetZoomTrigger) { mutableFloatStateOf(1f) }
-            var manualOffset by remember(resetZoomTrigger) { mutableStateOf(Offset.Zero) }
-
-            // Optional Auto-Zoom toward the target cell when moving coins on the 9x9 board
-            val autoTargetCoord = if (hardBoardAutoZoom && activeMoveAnimation != null) {
-                activeMoveAnimation.waypoints.lastOrNull()
-            } else null
-            val isAutoZooming = autoTargetCoord != null
-            val targetScale = if (isAutoZooming) 1.70f else manualScale
-            val targetOffset = remember(autoTargetCoord, isAutoZooming, manualScale, manualOffset, rotationTurnsCW, boardSizePx, gridAreaPx) {
-                if (isAutoZooming && autoTargetCoord != null) {
-                    val visual = JiggyEngine.logicalToVisualCoord(autoTargetCoord, rotationTurnsCW, hardGrid)
-                    val cellNormX = (visual.col + 0.5f) / hardGrid - 0.5f
-                    val cellNormY = (visual.row + 0.5f) / hardGrid - 0.5f
-                    val maxPan = (boardSizePx * (1.70f - 1f)) / 2f
-                    val tx = (-cellNormX * gridAreaPx * 1.70f).coerceIn(-maxPan, maxPan)
-                    val ty = (-cellNormY * gridAreaPx * 1.70f).coerceIn(-maxPan, maxPan)
-                    Offset(tx, ty)
-                } else {
-                    manualOffset
-                }
-            }
-
-            val animatedScale by animateFloatAsState(
-                targetValue = targetScale,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 260f),
-                label = "hard_board_zoom_scale"
-            )
-            val animatedOffset by animateOffsetAsState(
-                targetValue = targetOffset,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 260f),
-                label = "hard_board_zoom_offset"
-            )
-
+            // 3D drop shadow slab behind the metallic Gold / Silver Hard Level board
             Box(
                 modifier = Modifier
                     .size(boardSize)
-                    .clip(RoundedCornerShape(16.dp))
-                    .pointerInput(boardSizePx) {
-                        detectTapGestures(
-                            onDoubleTap = { tapOffset ->
-                                if (manualScale > 1.05f) {
-                                    manualScale = 1f
-                                    manualOffset = Offset.Zero
-                                } else {
-                                    val newScale = 1.9f
-                                    val maxPan = (boardSizePx * (newScale - 1f)) / 2f
-                                    val dx = ((boardSizePx / 2f) - tapOffset.x) * (newScale - 1f)
-                                    val dy = ((boardSizePx / 2f) - tapOffset.y) * (newScale - 1f)
-                                    manualScale = newScale
-                                    manualOffset = Offset(dx.coerceIn(-maxPan, maxPan), dy.coerceIn(-maxPan, maxPan))
-                                }
-                            }
-                        )
-                    }
-                    .pointerInput(boardSizePx) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val isZoomGesture = kotlin.math.abs(zoom - 1f) > 0.005f
-                            if (isZoomGesture || manualScale > 1.02f) {
-                                val nextScale = (manualScale * zoom).coerceIn(1f, 2.5f)
-                                val maxPan = (boardSizePx * (nextScale - 1f)) / 2f
-                                val nextOffset = if (nextScale <= 1.02f) {
-                                    Offset.Zero
-                                } else {
-                                    Offset(
-                                        x = (manualOffset.x + pan.x).coerceIn(-maxPan, maxPan),
-                                        y = (manualOffset.y + pan.y).coerceIn(-maxPan, maxPan)
-                                    )
-                                }
-                                manualScale = nextScale
-                                manualOffset = nextOffset
-                            }
-                        }
-                    }
-                    .graphicsLayer {
-                        scaleX = animatedScale
-                        scaleY = animatedScale
-                        translationX = animatedOffset.x
-                        translationY = animatedOffset.y
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                // 3D drop shadow slab behind the metallic Gold / Silver Hard Level board
-                Box(
-                    modifier = Modifier
-                        .size(boardSize)
-                        .offset(y = 6.dp)
-                        .shadow(20.dp, RoundedCornerShape(16.dp))
-                        .background(
-                            brush = Brush.verticalGradient(colors = slabColors),
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                )
+                    .offset(y = 6.dp)
+                    .shadow(20.dp, RoundedCornerShape(16.dp))
+                    .background(
+                        brush = Brush.verticalGradient(colors = slabColors),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+            )
 
                 // Beveled Gold or Silver Metallic Frame holding the 1:1 cropped 9x9 embossed board
                 Box(
@@ -585,7 +487,6 @@ fun Board3DView(
                         }
                     }
                 }
-            }
             return@BoxWithConstraints
         }
 

@@ -165,6 +165,8 @@ fun PremiumSubscriptionDialog(
                                     text = when {
                                         billingState.isDiscountBypassActive && !billingState.isPlaySubscriptionActive ->
                                             stringResource(R.string.premium_discount_active_badge)
+                                        billingState.isLaunchPromoActive && !billingState.isPlaySubscriptionActive ->
+                                            stringResource(R.string.promo_new_year_badge)
                                         billingState.isPremiumActive ->
                                             stringResource(R.string.premium_badge_active)
                                         else ->
@@ -242,23 +244,29 @@ fun PremiumSubscriptionDialog(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (billingState.isDiscountBypassActive && !billingState.isPlaySubscriptionActive) {
-                                            stringResource(R.string.premium_discount_active_title)
-                                        } else {
-                                            "Asta Chamma Premium Active"
+                                        text = when {
+                                            billingState.isDiscountBypassActive && !billingState.isPlaySubscriptionActive ->
+                                                stringResource(R.string.premium_discount_active_title)
+                                            billingState.isLaunchPromoActive && !billingState.isPlaySubscriptionActive ->
+                                                stringResource(R.string.promo_new_year_title)
+                                            else ->
+                                                "Asta Chamma Premium Active"
                                         },
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 14.sp,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = if (billingState.isDiscountBypassActive && !billingState.isPlaySubscriptionActive) {
-                                            stringResource(
-                                                R.string.premium_discount_active_subtitle,
-                                                billingState.appliedDiscountCode ?: PremiumBillingState.ADMIN_DISCOUNT_CODE
-                                            )
-                                        } else {
-                                            "All 3D coin packs, themed boards, and ad-free play are unlocked."
+                                        text = when {
+                                            billingState.isDiscountBypassActive && !billingState.isPlaySubscriptionActive ->
+                                                stringResource(
+                                                    R.string.premium_discount_active_subtitle,
+                                                    billingState.appliedDiscountCode ?: PremiumBillingState.ADMIN_DISCOUNT_CODE
+                                                )
+                                            billingState.isLaunchPromoActive && !billingState.isPlaySubscriptionActive ->
+                                                stringResource(R.string.promo_new_year_subtitle)
+                                            else ->
+                                                "All 3D coin packs, themed boards, and ad-free play are unlocked."
                                         },
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -50,7 +50,6 @@ data class RememberedPreferences(
     val boardStyle: BoardStyle = BoardStyle.GREEN_MARBLE_BRASS,
     val coinStyle: CoinStyle = CoinStyle.LACQUERED_CROWN,
     val hardBoardFinish: HardBoardFinish = HardBoardFinish.GOLD,
-    val hardBoardAutoZoom: Boolean = true,
     val deviceSessionId: String = "",
     val recordedOnlineMatchIds: Set<String> = emptySet(),
     val isPremiumSubscribed: Boolean = false,
@@ -92,7 +91,6 @@ class PlayerPreferencesRepository(private val context: Context) {
         val BOARD_STYLE = stringPreferencesKey("board_style")
         val COIN_STYLE = stringPreferencesKey("coin_style")
         val HARD_BOARD_FINISH = stringPreferencesKey("hard_board_finish")
-        val HARD_BOARD_AUTO_ZOOM = booleanPreferencesKey("hard_board_auto_zoom")
         val DEVICE_SESSION_ID = stringPreferencesKey("device_session_id")
         val RECORDED_ONLINE_MATCH_IDS = stringSetPreferencesKey("recorded_online_match_ids")
         val IS_PREMIUM_SUBSCRIBED = booleanPreferencesKey("is_premium_subscribed")
@@ -151,7 +149,6 @@ class PlayerPreferencesRepository(private val context: Context) {
                 ?: CoinStyle.LACQUERED_CROWN,
             hardBoardFinish = enumValues<HardBoardFinish>().firstOrNull { it.name == prefs[Keys.HARD_BOARD_FINISH] }
                 ?: HardBoardFinish.GOLD,
-            hardBoardAutoZoom = prefs[Keys.HARD_BOARD_AUTO_ZOOM] ?: true,
             deviceSessionId = prefs[Keys.DEVICE_SESSION_ID] ?: "",
             recordedOnlineMatchIds = prefs[Keys.RECORDED_ONLINE_MATCH_IDS] ?: emptySet(),
             isPlaySubscriptionActive = prefs[Keys.IS_PREMIUM_SUBSCRIBED] ?: false,
@@ -266,12 +263,6 @@ class PlayerPreferencesRepository(private val context: Context) {
     suspend fun saveHardBoardFinish(finish: HardBoardFinish) {
         context.applicationContext.jiggyDataStore.edit { prefs ->
             prefs[Keys.HARD_BOARD_FINISH] = finish.name
-        }
-    }
-
-    suspend fun saveHardBoardAutoZoom(enabled: Boolean) {
-        context.applicationContext.jiggyDataStore.edit { prefs ->
-            prefs[Keys.HARD_BOARD_AUTO_ZOOM] = enabled
         }
     }
 

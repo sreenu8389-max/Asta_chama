@@ -47,6 +47,7 @@ data class PremiumBillingState(
     val isPremiumActive: Boolean = false,
     val isPlaySubscriptionActive: Boolean = false,
     val isDiscountBypassActive: Boolean = false,
+    val isLaunchPromoActive: Boolean = isNewYearLaunchPromoActive(),
     val appliedDiscountCode: String? = null,
     val activePlanId: String? = null,
     val plans: List<SubscriptionPlanOption> = defaultPlaceholderPlans(),
@@ -57,9 +58,21 @@ data class PremiumBillingState(
         const val PRODUCT_ID_MONTHLY = "asta_chamma_premium_monthly"
         const val PRODUCT_ID_YEARLY = "asta_chamma_premium_yearly"
         const val PLAN_ID_DISCOUNT_BYPASS = "discount_admin_free"
+        const val PLAN_ID_NEW_YEAR_LAUNCH_PROMO = "promo_new_year_2027_free"
         const val ADMIN_DISCOUNT_CODE = "AdminFree"
         const val SUBSCRIPTION_MANAGEMENT_URL =
             "https://play.google.com/store/account/subscriptions?package=com.aistudio.jiggyboard.svsiwn"
+
+        // 1-Month Free PRO Launch & New Year Offer: valid through Jan 31, 2027 23:59:59 UTC
+        val NEW_YEAR_PROMO_END_EPOCH_MS: Long by lazy {
+            java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                set(2027, java.util.Calendar.JANUARY, 31, 23, 59, 59)
+                set(java.util.Calendar.MILLISECOND, 999)
+            }.timeInMillis
+        }
+
+        fun isNewYearLaunchPromoActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+            nowMs <= NEW_YEAR_PROMO_END_EPOCH_MS
 
         fun isValidDiscountCode(rawCode: String?): Boolean {
             val normalized = rawCode?.trim().orEmpty()
@@ -145,16 +158,19 @@ class PremiumBillingManager(
             _state.update { cur ->
                 val playActive = cur.isPlaySubscriptionActive || cached.isPlaySubscriptionActive
                 val bypassActive = cur.isDiscountBypassActive || cachedBypassValid
+                val promoActive = PremiumBillingState.isNewYearLaunchPromoActive()
                 val resolvedCode = cur.appliedDiscountCode
                     ?: if (cachedBypassValid) cached.appliedDiscountCode else null
                 cur.copy(
                     isPlaySubscriptionActive = playActive,
                     isDiscountBypassActive = bypassActive,
+                    isLaunchPromoActive = promoActive,
                     appliedDiscountCode = resolvedCode,
-                    isPremiumActive = playActive || bypassActive,
+                    isPremiumActive = playActive || bypassActive || promoActive,
                     activePlanId = when {
                         playActive -> cur.activePlanId ?: cached.premiumPlanId
                         bypassActive -> PremiumBillingState.PLAN_ID_DISCOUNT_BYPASS
+                        promoActive -> PremiumBillingState.PLAN_ID_NEW_YEAR_LAUNCH_PROMO
                         else -> null
                     }
                 )
@@ -246,20 +262,22 @@ class PremiumBillingManager(
     fun clearDiscountCode() {
         _state.update { cur ->
             val stillSubscribed = cur.isPlaySubscriptionActive
+            val promoActive = PremiumBillingState.isNewYearLaunchPromoActive()
             cur.copy(
                 isDiscountBypassActive = false,
+                isLaunchPromoActive = promoActive,
                 appliedDiscountCode = null,
-                isPremiumActive = stillSubscribed,
-                activePlanId = if (stillSubscribed) {
-                    cur.activePlanId?.takeUnless { it == PremiumBillingState.PLAN_ID_DISCOUNT_BYPASS }
-                } else {
-                    null
+                isPremiumActive = stillSubscribed || promoActive,
+                activePlanId = when {
+                    stillSubscribed -> cur.activePlanId?.takeUnless { it == PremiumBillingState.PLAN_ID_DISCOUNT_BYPASS }
+                    promoActive -> PremiumBillingState.PLAN_ID_NEW_YEAR_LAUNCH_PROMO
+                    else -> null
                 },
                 discountErrorMessage = null,
-                statusMessage = if (stillSubscribed) {
-                    "Discount pass removed. Your Google Play subscription remains active."
-                } else {
-                    "Discount pass removed. Switched back to standard preview."
+                statusMessage = when {
+                    stillSubscribed -> "Discount pass removed. Your Google Play subscription remains active."
+                    promoActive -> "Discount pass removed. Free New Year Launch PRO offer remains active until Jan 31, 2027."
+                    else -> "Discount pass removed. Switched back to standard preview."
                 }
             )
         }
@@ -518,15 +536,18 @@ class PremiumBillingManager(
     private fun applyEntitlement(isActive: Boolean, planId: String?, message: String?) {
         _state.update { cur ->
             val bypassActive = cur.isDiscountBypassActive
-            val effectivePremium = isActive || bypassActive
+            val promoActive = PremiumBillingState.isNewYearLaunchPromoActive()
+            val effectivePremium = isActive || bypassActive || promoActive
             val effectivePlanId = when {
                 isActive -> planId
                 bypassActive -> PremiumBillingState.PLAN_ID_DISCOUNT_BYPASS
+                promoActive -> PremiumBillingState.PLAN_ID_NEW_YEAR_LAUNCH_PROMO
                 else -> null
             }
             cur.copy(
                 isLoading = false,
                 isPlaySubscriptionActive = isActive,
+                isLaunchPromoActive = promoActive,
                 isPremiumActive = effectivePremium,
                 activePlanId = effectivePlanId,
                 statusMessage = message ?: cur.statusMessage
