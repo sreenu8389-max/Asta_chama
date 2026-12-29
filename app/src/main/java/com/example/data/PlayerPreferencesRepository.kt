@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.billing.PremiumBillingState
 import com.example.model.BoardStyle
 import com.example.model.CoinStyle
 import com.example.model.DiceMode
@@ -155,7 +156,8 @@ class PlayerPreferencesRepository(private val context: Context) {
             isDiscountBypassActive = prefs[Keys.IS_DISCOUNT_BYPASS_ACTIVE] ?: false,
             appliedDiscountCode = prefs[Keys.APPLIED_DISCOUNT_CODE]?.takeIf { it.isNotBlank() },
             isPremiumSubscribed = (prefs[Keys.IS_PREMIUM_SUBSCRIBED] ?: false) ||
-                (prefs[Keys.IS_DISCOUNT_BYPASS_ACTIVE] ?: false),
+                (prefs[Keys.IS_DISCOUNT_BYPASS_ACTIVE] ?: false) ||
+                PremiumBillingState.isNewYearLaunchPromoActive(),
             premiumPlanId = prefs[Keys.PREMIUM_PLAN_ID]?.takeIf { it.isNotBlank() },
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             notifyUpdates = prefs[Keys.NOTIFY_UPDATES] ?: true,

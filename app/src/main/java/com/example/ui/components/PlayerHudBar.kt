@@ -111,7 +111,8 @@ fun PlayersMatchupHud(
                         ?: PlayerStats(playerId, playerId.defaultName, playerId.seatTitle)
                     val controlledOwner = JiggyEngine.controlledPieceOwner(playerId, matchMode)
                     val isBotSeat = playerId in botPlayers
-                    val hasUnlockedInner = gameLevel != GameLevel.MEDIUM || controlledOwner in innerUnlockedPlayers
+                    val hasUnlockedInner = (gameLevel != GameLevel.MEDIUM && gameLevel != GameLevel.HARD) ||
+                        controlledOwner in innerUnlockedPlayers
                     PlayerStatusCard(
                         playerId = playerId,
                         controlledOwner = controlledOwner,

@@ -322,7 +322,7 @@ data class JiggyUiState(
     val pendingRollChoiceOptions: List<Int> = emptyList(),
     val showAppearanceDialog: Boolean = false,
     // Premium Subscription & Hard Level (Pedda Asta Chamma) preview
-    val isPremiumSubscribed: Boolean = false,
+    val isPremiumSubscribed: Boolean = com.example.billing.PremiumBillingState.isNewYearLaunchPromoActive(),
     val showPremiumDialog: Boolean = false,
     val showHardLevelComingSoonDialog: Boolean = false,
     // Ephemeral UI-only move, stabbing capture, and Pushpa Goal celebration animations

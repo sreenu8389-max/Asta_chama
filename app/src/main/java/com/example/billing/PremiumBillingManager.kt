@@ -44,12 +44,12 @@ data class SubscriptionPlanOption(
 data class PremiumBillingState(
     val isConnected: Boolean = false,
     val isLoading: Boolean = false,
-    val isPremiumActive: Boolean = false,
+    val isPremiumActive: Boolean = isNewYearLaunchPromoActive(),
     val isPlaySubscriptionActive: Boolean = false,
     val isDiscountBypassActive: Boolean = false,
     val isLaunchPromoActive: Boolean = isNewYearLaunchPromoActive(),
     val appliedDiscountCode: String? = null,
-    val activePlanId: String? = null,
+    val activePlanId: String? = if (isNewYearLaunchPromoActive()) PLAN_ID_NEW_YEAR_LAUNCH_PROMO else null,
     val plans: List<SubscriptionPlanOption> = defaultPlaceholderPlans(),
     val statusMessage: String? = null,
     val discountErrorMessage: String? = null

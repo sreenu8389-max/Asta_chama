@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.OnlineVoiceChatManager
 import com.example.audio.SoundEffectsEngine
+import com.example.billing.PremiumBillingState
 import com.example.data.OnlineRepository
 import com.example.data.PlayerPreferencesRepository
 import com.example.data.unwrapFirestoreError
@@ -144,7 +145,9 @@ class JiggyViewModel(
                 soundEngine.isSoundEnabled = remembered.soundEnabled
                 val guideLang = enumValues<GuideLanguage>()
                     .firstOrNull { it.name == remembered.preferredGuideLanguage } ?: GuideLanguage.ENGLISH
-                val isPremium = remembered.isPremiumSubscribed
+                val isPremium = _uiState.value.isPremiumSubscribed ||
+                    remembered.isPremiumSubscribed ||
+                    PremiumBillingState.isNewYearLaunchPromoActive()
                 val safeBoardStyle = if (remembered.boardStyle.isPremium && !isPremium) {
                     BoardStyle.GREEN_MARBLE_BRASS
                 } else {
@@ -221,7 +224,7 @@ class JiggyViewModel(
         boardStyle: BoardStyle = BoardStyle.GREEN_MARBLE_BRASS,
         coinStyle: CoinStyle = CoinStyle.LACQUERED_CROWN,
         hardBoardFinish: HardBoardFinish = HardBoardFinish.GOLD,
-        isPremiumSubscribed: Boolean = false
+        isPremiumSubscribed: Boolean = PremiumBillingState.isNewYearLaunchPromoActive()
     ): JiggyUiState {
         pendingRolls = emptyList()
         val activePlayers = JiggyEngine.activePlayersFor(matchMode)
@@ -549,7 +552,9 @@ class JiggyViewModel(
         pendingRolls = emptyList()
         viewModelScope.launch {
             val remembered = prefsRepository?.preferencesFlow?.first()
-            val currentPremium = _uiState.value.isPremiumSubscribed || (remembered?.isPremiumSubscribed == true)
+            val currentPremium = _uiState.value.isPremiumSubscribed ||
+                (remembered?.isPremiumSubscribed == true) ||
+                PremiumBillingState.isNewYearLaunchPromoActive()
             if (remembered != null) {
                 soundEngine.isSoundEnabled = remembered.soundEnabled
                 val guideLang = enumValues<GuideLanguage>()
@@ -626,7 +631,8 @@ class JiggyViewModel(
         val isMyMovingTurn = localSeat == room.currentTurn && room.turnPhase == TurnPhase.MOVING && room.status == OnlineMatchStatus.ACTIVE
         val safeSelectedIdx = room.selectedScoreIndex.coerceIn(0, (room.pendingScores.size - 1).coerceAtLeast(0))
         val currentOwner = JiggyEngine.controlledPieceOwner(room.currentTurn, room.matchMode)
-        val currentHasUnlockedInner = room.gameLevel != GameLevel.MEDIUM || currentOwner in room.innerUnlockedSeats
+        val currentHasUnlockedInner = (room.gameLevel != GameLevel.MEDIUM && room.gameLevel != GameLevel.HARD) ||
+            currentOwner in room.innerUnlockedSeats
         val playableIndices = if (isMyMovingTurn && room.pendingScores.isNotEmpty()) {
             JiggyEngine.computePlayableScoreIndices(
                 pieces = room.pieces,
@@ -1824,7 +1830,8 @@ class JiggyViewModel(
 
         if (remainingScores.isNotEmpty()) {
             val currentHasStarted = state.currentTurn in newStartedPlayers
-            val currentUnlockedInner = state.gameLevel != GameLevel.MEDIUM || moverOwner in newInnerUnlockedPlayers
+            val currentUnlockedInner = (state.gameLevel != GameLevel.MEDIUM && state.gameLevel != GameLevel.HARD) ||
+                moverOwner in newInnerUnlockedPlayers
             val nextPlayableIndices = JiggyEngine.computePlayableScoreIndices(
                 pieces = updatedPieces,
                 currentTurn = state.currentTurn,
@@ -2367,11 +2374,12 @@ class JiggyViewModel(
     }
 
     fun updatePremiumEntitlement(isPremium: Boolean) {
+        val effectivePremium = isPremium || PremiumBillingState.isNewYearLaunchPromoActive()
         _uiState.update { cur ->
-            val nextBoard = if (!isPremium && cur.boardStyle.isPremium) BoardStyle.GREEN_MARBLE_BRASS else cur.boardStyle
-            val nextCoin = if (!isPremium && cur.coinStyle.isPremium) CoinStyle.LACQUERED_CROWN else cur.coinStyle
+            val nextBoard = if (!effectivePremium && cur.boardStyle.isPremium) BoardStyle.GREEN_MARBLE_BRASS else cur.boardStyle
+            val nextCoin = if (!effectivePremium && cur.coinStyle.isPremium) CoinStyle.LACQUERED_CROWN else cur.coinStyle
             cur.copy(
-                isPremiumSubscribed = isPremium,
+                isPremiumSubscribed = effectivePremium,
                 boardStyle = nextBoard,
                 coinStyle = nextCoin
             )

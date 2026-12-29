@@ -306,7 +306,7 @@ object JiggyBotAI {
 
         val myOwner = JiggyEngine.controlledPieceOwner(botPlayerId, matchMode)
         val innerThreshold = (JiggyEngine.centerGoalIndexFor(gameLevel) * 2) / 3
-        var score = if (gameLevel == GameLevel.MEDIUM && hasUnlockedInner) 650.0 else 0.0
+        var score = if ((gameLevel == GameLevel.MEDIUM || gameLevel == GameLevel.HARD) && hasUnlockedInner) 650.0 else 0.0
 
         val myPieces = pieces.filter { it.owner == myOwner }
         for (piece in myPieces) {

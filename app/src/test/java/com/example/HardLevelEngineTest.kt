@@ -290,4 +290,50 @@ class HardLevelEngineTest {
         assertTrue(JiggyEngine.hasPlayerFinishedAllPieces(eightFinished, PlayerId.ONE, MatchMode.TWO_PLAYERS, GameLevel.HARD))
         assertEquals(PlayerId.ONE, JiggyEngine.checkWinner(eightFinished, GameLevel.HARD))
     }
+
+    @Test
+    fun hardInnerRingLock_opponentCaptureDoesNotUnlockPlayerAndBonusChainStaysOnRing0() {
+        // Player 2 (bot) captured Player 1, so only Player 2 is in innerUnlockedPlayers.
+        val uiState = com.example.model.JiggyUiState(
+            matchMode = MatchMode.TWO_PLAYERS,
+            gameLevel = GameLevel.HARD,
+            innerUnlockedPlayers = setOf(PlayerId.TWO)
+        )
+        assertTrue("Player 2 who made a capture should have inner ring unlocked", uiState.hasUnlockedInner(PlayerId.TWO))
+        assertFalse("Player 1 with 0 captures must stay locked out of inner squares", uiState.hasUnlockedInner(PlayerId.ONE))
+
+        // Player 1 has a pawn at index 29 on outer Ring 0 and rolls a bonus chain [4, 3].
+        val pieces = JiggyEngine.createInitialPieces(MatchMode.TWO_PLAYERS, GameLevel.HARD).map { p ->
+            if (p.id == "p1_pawn_1") p.copy(pathIndex = 29) else p
+        }
+        val firstMoves = JiggyEngine.computeValidatedMovesForScore(
+            pieces = pieces,
+            currentTurn = PlayerId.ONE,
+            scoreToPlay = 4,
+            remainingScores = listOf(4, 3),
+            playerHasStarted = true,
+            matchMode = MatchMode.TWO_PLAYERS,
+            gameLevel = GameLevel.HARD,
+            hasUnlockedInner = uiState.hasUnlockedInner(PlayerId.ONE)
+        )
+        val firstMove = firstMoves.first { it.pieceId == "p1_pawn_1" }
+        assertTrue("First move in bonus chain must wrap on Ring 0 (< 32)", firstMove.toPathIndex < JiggyEngine.HARD_RING0_SIZE)
+        assertEquals(1, firstMove.toPathIndex)
+
+        val afterFirst = JiggyEngine.applyMove(pieces, firstMove, GameLevel.HARD)
+        val secondMoves = JiggyEngine.computeValidatedMovesForScore(
+            pieces = afterFirst,
+            currentTurn = PlayerId.ONE,
+            scoreToPlay = 3,
+            remainingScores = listOf(3),
+            playerHasStarted = true,
+            matchMode = MatchMode.TWO_PLAYERS,
+            gameLevel = GameLevel.HARD,
+            hasUnlockedInner = uiState.hasUnlockedInner(PlayerId.ONE)
+        )
+        assertTrue(
+            "Every move while unlocked=false must stay on outer Ring 0 (0..31)",
+            secondMoves.all { it.toPathIndex < JiggyEngine.HARD_RING0_SIZE }
+        )
+    }
 }
