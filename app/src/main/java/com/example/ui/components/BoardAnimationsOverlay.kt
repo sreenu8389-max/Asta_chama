@@ -25,8 +25,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,7 +64,7 @@ fun computeMoveAnimationTiming(anim: BoardMoveAnimation): MoveAnimTiming {
         MoveAnimKind.JUMP -> if (anim.scoreUsed >= 8) 820L else 600L
         MoveAnimKind.RE_ENTRY -> 460L
     }
-    val stabMs = if (anim.capturedVictims.isNotEmpty()) 700L else 0L
+    val stabMs = if (anim.capturedVictims.isNotEmpty()) 1300L else 0L
     return MoveAnimTiming(moveMs = moveMs, stabMs = stabMs)
 }
 
@@ -107,13 +109,60 @@ fun BoardMoveAnimationOverlay(
     val rotatedVictims = remember(animation.capturedVictims, rotationTurnsCW, gridSize) {
         animation.capturedVictims.map { it to JiggyEngine.logicalToVisualCoord(it.coord, rotationTurnsCW, gridSize) }
     }
+    val strikeWeapon = remember(animation.id) { CaptureWeaponType.forSeed(animation.id) }
+
+    // Movie-style camera zoom-in -> impact shake -> smooth zoom-out during captures
+    val targetFocusX = rotatedVictims.firstOrNull()?.second?.let { (it.col + 0.5f) / gridSize } ?: 0.5f
+    val targetFocusY = rotatedVictims.firstOrNull()?.second?.let { (it.row + 0.5f) / gridSize } ?: 0.5f
+    val cinemaZoom = if (isStabPhase) {
+        when {
+            stabP < 0.36f -> 1f + 0.42f * smoothStep(stabP / 0.36f)
+            stabP < 0.68f -> 1.42f
+            else -> 1.42f - 0.42f * smoothStep((stabP - 0.68f) / 0.32f)
+        }
+    } else 1f
+    val shakeAmp = if (isStabPhase && stabP in 0.42f..0.72f) {
+        val decay = 1f - ((stabP - 0.42f) / 0.30f)
+        decay * decay * 18f
+    } else 0f
+    val shakeX = if (shakeAmp > 0f) sin(stabP * 140f) * shakeAmp else 0f
+    val shakeY = if (shakeAmp > 0f) cos(stabP * 175f) * shakeAmp * 0.7f else 0f
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("board_move_animation_overlay")
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Subtle cinematic vignette dark frame during movie capture zoom
+        if (isStabPhase) {
+            val vigAlpha = when {
+                stabP < 0.22f -> stabP / 0.22f
+                stabP > 0.78f -> (1f - stabP) / 0.22f
+                else -> 1f
+            }.coerceIn(0f, 1f) * 0.42f
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = vigAlpha)),
+                        center = Offset(size.width * targetFocusX, size.height * targetFocusY),
+                        radius = size.maxDimension * 0.75f
+                    )
+                )
+            }
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = cinemaZoom
+                    scaleY = cinemaZoom
+                    translationX = shakeX
+                    translationY = shakeY
+                    transformOrigin = TransformOrigin(targetFocusX.coerceIn(0.15f, 0.85f), targetFocusY.coerceIn(0.15f, 0.85f))
+                    cameraDistance = 14f * density
+                }
+        ) {
             val cellW = size.width / gridSize
             val cellH = size.height / gridSize
             val tokenSize = minOf(cellW, cellH) * 0.82f
@@ -707,47 +756,47 @@ fun BoardMoveAnimationOverlay(
                 )
             }
 
-            // 4. Impact effect: X-Slash & Sparks (soldier also draws thrusting sword arm)
+            // 4. Cinematic heroic weapon projectile / power blast + shockwave + sparks
             if (isStabPhase) {
                 val slashOffset = if (isBullRider || isCustom3DPack) {
                     Offset(tokenSize * 0.22f * stabUx, tokenSize * 0.22f * stabUy)
                 } else {
                     Offset(tokenSize * 0.22f, 0f)
                 }
-                drawSoldierSwordStabAndSlash(
+                drawCinematicWeaponStrike(
+                    weapon = strikeWeapon,
                     attackerCenter = finalAttackerPos,
                     targetCenter = impactTargetPt + slashOffset,
-                    attackerPalette = attackerPalette,
                     stabProgress = stabP,
-                    tokenSize = tokenSize,
-                    drawSwordArm = !isBullRider && !isCustom3DPack
+                    tokenSize = tokenSize
                 )
             }
         }
 
-        // Crisp floating "⚔️ CAPTURED!" badge during stabbing phase
-        if (isStabPhase && stabP in 0.34f..0.96f) {
-            val badgeP = ((stabP - 0.34f) / 0.62f).coerceIn(0f, 1f)
-            val badgeAlpha = if (badgeP < 0.25f) (badgeP / 0.25f) else (1f - (badgeP - 0.25f) / 0.75f).coerceIn(0f, 1f)
-            val badgeScale = 0.85f + 0.25f * sin(badgeP * PI).toFloat()
+        // Crisp floating heroic weapon callout badge during impact phase
+        if (isStabPhase && stabP in 0.36f..0.95f) {
+            val badgeP = ((stabP - 0.36f) / 0.59f).coerceIn(0f, 1f)
+            val badgeAlpha = if (badgeP < 0.22f) (badgeP / 0.22f) else (1f - (badgeP - 0.22f) / 0.78f).coerceIn(0f, 1f)
+            val badgeScale = 0.82f + 0.30f * sin(badgeP * PI).toFloat()
             Surface(
-                color = Color(0xFFB71C1C),
+                color = Color(0xFF140F0A).copy(alpha = 0.92f),
                 shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(1.5.dp, BrightGold),
-                shadowElevation = 6.dp,
+                border = BorderStroke(2.dp, strikeWeapon.accent),
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 12.dp)
-                    .offset(y = (-14f * badgeP).dp)
+                    .padding(top = 14.dp)
+                    .offset(y = (-12f * badgeP).dp)
                     .scale(badgeScale)
                     .alpha(badgeAlpha)
             ) {
                 Text(
-                    text = "⚔️ CAPTURED!",
-                    color = Color.White,
-                    fontSize = 12.sp,
+                    text = "${strikeWeapon.emoji} ${strikeWeapon.callout}",
+                    color = strikeWeapon.secondary,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                 )
             }
         }

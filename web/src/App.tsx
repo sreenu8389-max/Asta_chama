@@ -106,6 +106,14 @@ import {
   TakeoverModal,
   VictoryModal
 } from './components/OnlineModals';
+import { CaptureCinema3D, type CaptureCinemaEvent } from './components/CaptureCinema3D';
+import { Armory3DModal } from './components/Armory3DModal';
+import {
+  ALL_WEAPONS,
+  resolveWeapon,
+  type CaptureWeaponId,
+  type ResolvedWeaponId
+} from './three/weaponTypes';
 
 type ActiveTab = 'PLAY' | 'ONLINE' | 'ACCOUNT' | 'RULES';
 
@@ -118,6 +126,8 @@ interface PendingTakeover {
 const WINDOWS_DOWNLOAD_URL = import.meta.env.VITE_WINDOWS_EXE_DOWNLOAD_URL || '';
 const LOCAL_PROFILE_KEY = 'asta_chamma_local_profile_v1';
 const PLAYER_NAMES_KEY = 'asta_chamma_player_names_v1';
+const CAPTURE_WEAPON_KEY = 'asta_chamma_capture_weapon_v1';
+const CINEMA_FX_KEY = 'asta_chamma_cinema_fx_v1';
 const REACTION_EMOJIS = ['👏', '🔥', '😂', '😮', '🎯', '🙏'];
 
 function loadLocalProfile(): LocalProfileStats {
@@ -239,6 +249,28 @@ export function App() {
   const [bonusOnSpecial, setBonusOnSpecial] = useState<boolean>(true);
   const [coinStyle, setCoinStyle] = useState<CoinStyle>('LACQUERED_CROWN');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [captureWeapon, setCaptureWeapon] = useState<CaptureWeaponId>(() => {
+    try {
+      const saved = localStorage.getItem(CAPTURE_WEAPON_KEY) as CaptureWeaponId | null;
+      if (saved && (saved === 'RANDOM' || ALL_WEAPONS.some((w) => w.id === saved))) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'RANDOM';
+  });
+  const [cinemaFxEnabled, setCinemaFxEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CINEMA_FX_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [cinemaEvent, setCinemaEvent] = useState<CaptureCinemaEvent | null>(null);
+  const [armoryOpen, setArmoryOpen] = useState(false);
+  const cinemaSeqRef = useRef(0);
+  const prevOnlinePiecesRef = useRef<Piece[] | null>(null);
 
   // Local game state
   const [pieces, setPieces] = useState<Piece[]>(() => createInitialPieces('TWO_PLAYERS', 'EASY'));
@@ -281,6 +313,48 @@ export function App() {
       // ignore
     }
   }, [playerNames, team1Name, team2Name]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CAPTURE_WEAPON_KEY, captureWeapon);
+      localStorage.setItem(CINEMA_FX_KEY, String(cinemaFxEnabled));
+    } catch {
+      // ignore
+    }
+  }, [captureWeapon, cinemaFxEnabled]);
+
+  const triggerCaptureCinema = useCallback(
+    (
+      attackerOwner: PlayerId,
+      victimOwner: PlayerId,
+      fromNormX: number,
+      fromNormY: number,
+      toNormX: number,
+      toNormY: number,
+      victimCount: number,
+      weaponOverride?: ResolvedWeaponId
+    ) => {
+      const resolved = weaponOverride || resolveWeapon(captureWeapon);
+      if (cinemaFxEnabled || weaponOverride) {
+        cinemaSeqRef.current += 1;
+        setCinemaEvent({
+          id: cinemaSeqRef.current,
+          weapon: resolved,
+          fromNormX,
+          fromNormY,
+          toNormX,
+          toNormY,
+          attackerColor: PLAYER_COLORS[attackerOwner],
+          victimColor: PLAYER_COLORS[victimOwner],
+          victimCount
+        });
+        soundFx.weaponStrike(soundEnabled, resolved);
+      } else {
+        soundFx.capture(soundEnabled);
+      }
+    },
+    [captureWeapon, cinemaFxEnabled, soundEnabled]
+  );
 
   // Attempt loading optional runtime ./firebase-config.json
   useEffect(() => {
@@ -401,7 +475,34 @@ export function App() {
       setMode(room.matchMode);
       setDiceMode(room.diceMode);
       setBonusOnSpecial(room.bonusTurnOnSpecial);
-      setPieces(deserializePieces(room.pieces));
+      const incomingPieces = deserializePieces(room.pieces);
+      const previousPieces = prevOnlinePiecesRef.current;
+      prevOnlinePiecesRef.current = incomingPieces;
+      if (previousPieces && previousPieces.length === incomingPieces.length) {
+        const gSize = gridSizeFor(room.gameLevel);
+        const half = (gSize - 1) / 2 || 1;
+        const sentHome = incomingPieces.filter((p) => {
+          const oldP = previousPieces.find((o) => o.id === p.id);
+          return oldP && oldP.pathIndex > 0 && p.pathIndex === 0;
+        });
+        if (sentHome.length > 0 && room.currentTurn !== myOnlineSeat) {
+          const v = sentHome[0];
+          const oldV = previousPieces.find((o) => o.id === v.id)!;
+          const vCoord = pathFor(v.owner, room.gameLevel)[oldV.pathIndex];
+          const tx = (vCoord.c - half) / half;
+          const ty = (vCoord.r - half) / half;
+          triggerCaptureCinema(
+            room.currentTurn,
+            v.owner,
+            tx > 0 ? -0.8 : 0.8,
+            ty > 0 ? -0.6 : 0.6,
+            tx,
+            ty,
+            sentHome.length
+          );
+        }
+      }
+      setPieces(incomingPieces);
       setCurrentTurn(room.currentTurn);
       setTurnCounter(room.turnCounter || 1);
       setInnerUnlocked(new Set((room.innerUnlockedSeats || []) as PlayerId[]));
@@ -634,8 +735,23 @@ export function App() {
       const nextUnlocked = new Set(innerUnlocked);
       if (killed) nextUnlocked.add(currentTurn);
 
-      if (killed) soundFx.capture(soundEnabled);
-      else soundFx.move(soundEnabled);
+      if (killed) {
+        const gHalf = (gridSizeFor(level) - 1) / 2 || 1;
+        const movingPiece = pieces.find((p) => p.id === move.movingIds[0]);
+        const fromCoord = movingPiece ? pathFor(movingPiece.owner, level)[movingPiece.pathIndex] : move.targetCoord;
+        const firstVictim = pieces.find((p) => move.capturesIds.includes(p.id));
+        triggerCaptureCinema(
+          currentTurn,
+          firstVictim?.owner || nextPlayer(currentTurn, mode),
+          (fromCoord.c - gHalf) / gHalf,
+          (fromCoord.r - gHalf) / gHalf,
+          (move.targetCoord.c - gHalf) / gHalf,
+          (move.targetCoord.r - gHalf) / gHalf,
+          move.capturesIds.length
+        );
+      } else {
+        soundFx.move(soundEnabled);
+      }
 
       const summaryParts = [
         move.isGoal ? 'Reached Goal ★' : `Moved to (${move.targetCoord.r + 1},${move.targetCoord.c + 1})`,
@@ -751,7 +867,8 @@ export function App() {
       labelFor,
       activeOnlineMatchId,
       turnCounter,
-      myOnlineSeat
+      myOnlineSeat,
+      triggerCaptureCinema
     ]
   );
 
@@ -1049,6 +1166,13 @@ export function App() {
           </div>
         </div>
         <div className="auth-controls">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setArmoryOpen(true)}
+          >
+            3D Armory
+          </button>
           {effectiveProActive && (
             <span className="pro-pill">{launchPromoActive && !remotePremiumActive ? 'PRO FREE OFFER' : 'PRO'}</span>
           )}
@@ -1334,6 +1458,48 @@ export function App() {
                     {COIN_GLYPHS[cs]} {formatCoinStyleLabel(cs)}
                   </button>
                 ))}
+              </div>
+              <div className="strike-fx-box">
+                <div className="card-header-row" style={{ marginBottom: 6 }}>
+                  <span className="muted-xs" style={{ fontWeight: 700, color: 'var(--gold-bright)' }}>
+                    3D Movie Strike FX
+                  </span>
+                  <div className="row-inline">
+                    <button
+                      type="button"
+                      className={`chip chip-sm ${cinemaFxEnabled ? 'chip-active' : ''}`}
+                      onClick={() => setCinemaFxEnabled((v) => !v)}
+                    >
+                      FX: {cinemaFxEnabled ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      className="chip chip-sm chip-friend"
+                      onClick={() => setArmoryOpen(true)}
+                    >
+                      Inspect 3D
+                    </button>
+                  </div>
+                </div>
+                <div className="row">
+                  <button
+                    type="button"
+                    className={`chip chip-sm ${captureWeapon === 'RANDOM' ? 'chip-active' : ''}`}
+                    onClick={() => setCaptureWeapon('RANDOM')}
+                  >
+                    🎲 Random
+                  </button>
+                  {ALL_WEAPONS.map((w) => (
+                    <button
+                      key={w.id}
+                      type="button"
+                      className={`chip chip-sm ${captureWeapon === w.id ? 'chip-active' : ''}`}
+                      onClick={() => setCaptureWeapon(w.id)}
+                    >
+                      {w.icon} {w.shortLabel}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -1688,6 +1854,30 @@ export function App() {
           onDismiss={() => setForcedLogoutMessage(null)}
         />
       )}
+
+      {armoryOpen && (
+        <Armory3DModal
+          selectedWeapon={captureWeapon}
+          onSelectWeapon={(w) => {
+            setCaptureWeapon(w);
+            showToast(w === 'RANDOM' ? 'Random Heroic Strikes equipped!' : `Equipped ${ALL_WEAPONS.find((x) => x.id === w)?.label || w}!`);
+          }}
+          onPreviewStrike={(weaponId) => {
+            setArmoryOpen(false);
+            window.setTimeout(() => {
+              triggerCaptureCinema('ONE', 'TWO', -0.78, 0.48, 0.12, -0.08, 1, weaponId);
+            }, 90);
+          }}
+          onClose={() => setArmoryOpen(false)}
+        />
+      )}
+
+      <CaptureCinema3D
+        event={cinemaEvent}
+        onComplete={(completedId) => {
+          setCinemaEvent((cur) => (cur?.id === completedId ? null : cur));
+        }}
+      />
     </div>
   );
 }

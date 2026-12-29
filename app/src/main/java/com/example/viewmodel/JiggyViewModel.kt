@@ -15,6 +15,7 @@ import com.example.guide.GuideLanguage
 import com.example.model.ActiveEmojiReaction
 import com.example.model.BoardCoord
 import com.example.model.BoardMoveAnimation
+import com.example.ui.components.CaptureWeaponType
 import com.example.model.BoardStyle
 import com.example.model.CapturedVictimAnim
 import com.example.model.CoinStyle
@@ -870,7 +871,10 @@ class JiggyViewModel(
                 val prevNewest = prevState.turnHistory.firstOrNull()
                 if (newestHistory != null && newestHistory != prevNewest) {
                     when {
-                        newestHistory.capturedCount > 0 -> soundEngine.playCapture()
+                        newestHistory.capturedCount > 0 -> {
+                            val weaponSeed = detectedRemoteAnim?.id ?: newestHistory.hashCode().toString()
+                            soundEngine.playWeaponCapture(CaptureWeaponType.forSeed(weaponSeed))
+                        }
                         newestHistory.actionSummary.contains("Goal", ignoreCase = true) -> soundEngine.playGoalReached()
                         newestHistory.roll.score == 4 || newestHistory.roll.score == 8 || newestHistory.roll.allSameSide -> soundEngine.playSpecialScore(newestHistory.roll.score)
                         else -> soundEngine.playMoveStep()
@@ -1849,7 +1853,7 @@ class JiggyViewModel(
         }
 
         when {
-            capturedPieces.isNotEmpty() -> soundEngine.playCapture()
+            capturedPieces.isNotEmpty() -> soundEngine.playWeaponCapture(CaptureWeaponType.forSeed(moveAnim.id))
             move.reachesGoal -> soundEngine.playGoalReached()
             else -> soundEngine.playMoveStep()
         }

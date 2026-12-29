@@ -3,6 +3,7 @@ package com.example.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import com.example.ui.components.CaptureWeaponType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -104,6 +105,17 @@ class SoundEffectsEngine {
         if (!isSoundEnabled) return
         scope.launch {
             val pcm = synthesizeCaptureImpact()
+            playPcm(pcm)
+        }
+    }
+
+    /**
+     * Movie-grade layered weapon capture SFX synchronized to the zoom-in -> strike -> zoom-out timeline.
+     */
+    fun playWeaponCapture(weapon: CaptureWeaponType) {
+        if (!isSoundEnabled) return
+        scope.launch {
+            val pcm = synthesizeWeaponStrike(weapon)
             playPcm(pcm)
         }
     }
@@ -258,6 +270,99 @@ class SoundEffectsEngine {
                 sin(2.0 * PI * 415.0 * t) + 0.6 * sin(2.0 * PI * 622.0 * t)
             )
             buf[i] = bassDrop + gongClash
+        }
+        return normalizeToShorts(buf)
+    }
+
+    private fun synthesizeWeaponStrike(weapon: CaptureWeaponType): ShortArray {
+        val totalMs = 1320
+        val impactSec = 0.54
+        val sampleCount = (SAMPLE_RATE * totalMs) / 1000
+        val buf = DoubleArray(sampleCount)
+        val rng = java.util.Random(weapon.ordinal.toLong() * 31L + 7L)
+
+        for (i in 0 until sampleCount) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val noise = rng.nextDouble() * 2.0 - 1.0
+            var s = 0.0
+
+            // 1. Zoom-in whoosh rising toward impact
+            if (t < impactSec) {
+                val p = t / impactSec
+                val env = sin(p * PI) * 0.28
+                val sweep = 180.0 + p * 680.0
+                s += env * (0.65 * noise + 0.35 * sin(2.0 * PI * sweep * t))
+            }
+
+            // 2. Weapon-specific flight/charge & signature impact
+            val post = t - impactSec
+            when (weapon) {
+                CaptureWeaponType.STORM_HAMMER -> {
+                    if (t < impactSec) s += 0.16 * sin(2.0 * PI * (120.0 + 180.0 * t) * t)
+                    if (post >= 0.0) {
+                        val drop = 190.0 * exp(-5.2 * post) + 46.0
+                        s += 0.80 * exp(-4.8 * post) * sin(2.0 * PI * drop * post)
+                        s += 0.32 * exp(-6.5 * post) * noise // thunder crack
+                        s += 0.26 * exp(-9.0 * post) * sin(2.0 * PI * 760.0 * post) // anvil ring
+                    }
+                }
+                CaptureWeaponType.THUNDER_AXE -> {
+                    if (t < impactSec) s += 0.18 * (0.5 + 0.5 * sin(2.0 * PI * 7.5 * t)) * noise
+                    if (post >= 0.0) {
+                        val drop = 240.0 * exp(-6.0 * post) + 52.0
+                        s += 0.72 * exp(-5.8 * post) * sin(2.0 * PI * drop * post)
+                        s += 0.38 * exp(-11.0 * post) * noise
+                    }
+                }
+                CaptureWeaponType.GOLDEN_TRIDENT -> {
+                    if (t < impactSec) s += 0.15 * sin(2.0 * PI * (392.0 + 380.0 * t) * t)
+                    if (post >= 0.0) {
+                        s += 0.58 * exp(-4.2 * post) * sin(2.0 * PI * (210.0 * exp(-4.0 * post) + 60.0) * post)
+                        s += 0.34 * exp(-5.0 * post) * (sin(2.0 * PI * 1046.5 * post) + 0.5 * sin(2.0 * PI * 1568.0 * post))
+                    }
+                }
+                CaptureWeaponType.SHADOW_DAGGER -> {
+                    if (t < impactSec) {
+                        val zip = sin(2.0 * PI * (1200.0 + 2200.0 * (t / impactSec)) * t)
+                        s += 0.16 * zip * (0.4 + 0.6 * (t / impactSec))
+                    }
+                    if (post >= 0.0) {
+                        s += 0.42 * exp(-13.0 * post) * sin(2.0 * PI * 1640.0 * post)
+                        s += 0.62 * exp(-6.5 * post) * sin(2.0 * PI * (170.0 * exp(-5.0 * post) + 48.0) * post)
+                    }
+                }
+                CaptureWeaponType.PLASMA_ARROW -> {
+                    if (t in 0.12..impactSec) {
+                        val pt = t - 0.12
+                        s += 0.24 * exp(-3.5 * pt) * sin(2.0 * PI * (1350.0 * exp(-2.2 * pt)) * pt)
+                    }
+                    if (post >= 0.0) {
+                        s += 0.65 * exp(-5.6 * post) * sin(2.0 * PI * (260.0 * exp(-6.0 * post) + 54.0) * post)
+                        s += 0.28 * exp(-8.5 * post) * sin(2.0 * PI * 880.0 * post)
+                    }
+                }
+                CaptureWeaponType.COSMIC_BEAM -> {
+                    if (t < impactSec) {
+                        val charge = 180.0 + (t / impactSec) * 1120.0
+                        s += 0.24 * (t / impactSec) * (sin(2.0 * PI * charge * t) + 0.4 * sin(2.0 * PI * charge * 1.5 * t))
+                    }
+                    if (post >= 0.0) {
+                        s += 0.82 * exp(-4.0 * post) * sin(2.0 * PI * (150.0 * exp(-4.0 * post) + 38.0) * post)
+                        s += 0.36 * exp(-5.2 * post) * noise
+                    }
+                }
+            }
+
+            // 3. Sub-bass movie boom + subtle zoom-out settle tail
+            if (post >= 0.0) {
+                s += 0.42 * exp(-3.8 * post) * sin(2.0 * PI * (82.0 * exp(-3.0 * post) + 30.0) * post)
+            }
+            if (t > 0.85) {
+                val z = (t - 0.85) / (totalMs / 1000.0 - 0.85)
+                s += 0.12 * sin(z.coerceIn(0.0, 1.0) * PI) * noise
+            }
+
+            buf[i] = s
         }
         return normalizeToShorts(buf)
     }
