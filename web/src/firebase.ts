@@ -18,22 +18,39 @@ export const DEFAULT_DATABASE_ID =
   'ai-studio-android-jiggy-aec52404-4d50-4a7d-9de9-1262076266b6';
 
 function readEnvConfig(): FirebaseWebConfig | null {
-  const apiKey = import.meta.env.VITE_FIREBASE_API_KEY || '';
-  const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID || '';
-  const appId = import.meta.env.VITE_FIREBASE_APP_ID || '';
-  if (!apiKey || !projectId || !appId) return null;
+  const apiKey = (import.meta.env.VITE_FIREBASE_API_KEY || '').trim();
+  const projectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+  if (!apiKey || !projectId) return null;
   return {
     apiKey,
-    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`,
+    authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`).trim(),
     projectId,
-    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || `${projectId}.firebasestorage.app`,
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-    appId,
-    databaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID || DEFAULT_DATABASE_ID
+    storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || `${projectId}.firebasestorage.app`).trim(),
+    messagingSenderId: (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim(),
+    appId: (import.meta.env.VITE_FIREBASE_APP_ID || '').trim(),
+    databaseId: (import.meta.env.VITE_FIREBASE_DATABASE_ID || DEFAULT_DATABASE_ID).trim()
   };
 }
 
-export let activeConfig: FirebaseWebConfig | null = readEnvConfig();
+function readBundledProjectConfig(): FirebaseWebConfig | null {
+  try {
+    const def = typeof __ASTA_FIREBASE_DEFAULTS__ !== 'undefined' ? __ASTA_FIREBASE_DEFAULTS__ : null;
+    if (!def || !def.apiKey || !def.projectId) return null;
+    return {
+      apiKey: def.apiKey.trim(),
+      authDomain: (def.authDomain || `${def.projectId}.firebaseapp.com`).trim(),
+      projectId: def.projectId.trim(),
+      storageBucket: (def.storageBucket || `${def.projectId}.firebasestorage.app`).trim(),
+      messagingSenderId: (def.messagingSenderId || '').trim(),
+      appId: (def.appId || '').trim(),
+      databaseId: (def.databaseId || DEFAULT_DATABASE_ID).trim()
+    };
+  } catch {
+    return null;
+  }
+}
+
+export let activeConfig: FirebaseWebConfig | null = readEnvConfig() || readBundledProjectConfig();
 export let isFirebaseConfigured = Boolean(activeConfig);
 export let databaseId = activeConfig?.databaseId || DEFAULT_DATABASE_ID;
 
@@ -44,14 +61,15 @@ export let db: Firestore | null = null;
 function initWithConfig(cfg: FirebaseWebConfig) {
   activeConfig = cfg;
   databaseId = cfg.databaseId || DEFAULT_DATABASE_ID;
-  app = getApps().length > 0 ? getApps()[0] : initializeApp({
+  const firebaseOptions = {
     apiKey: cfg.apiKey,
     authDomain: cfg.authDomain,
     projectId: cfg.projectId,
     storageBucket: cfg.storageBucket,
     messagingSenderId: cfg.messagingSenderId,
-    appId: cfg.appId
-  });
+    ...(cfg.appId ? { appId: cfg.appId } : {})
+  };
+  app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseOptions);
   auth = getAuth(app);
   db = getFirestore(app, databaseId);
   isFirebaseConfigured = true;
@@ -63,7 +81,7 @@ if (activeConfig) {
 
 /**
  * Loads optional `./firebase-config.json` served alongside web/dist on 123pdfworld.com
- * or bundled in the Windows Desktop app so online play connects automatically with zero prompts.
+ * to override project config at runtime if desired.
  */
 export async function tryLoadRuntimeFirebaseConfig(): Promise<boolean> {
   if (isFirebaseConfigured) return true;
@@ -71,14 +89,14 @@ export async function tryLoadRuntimeFirebaseConfig(): Promise<boolean> {
     const res = await fetch('./firebase-config.json', { cache: 'no-store' });
     if (!res.ok) return false;
     const cfg = (await res.json()) as Partial<FirebaseWebConfig>;
-    if (!cfg.apiKey || !cfg.projectId || !cfg.appId) return false;
+    if (!cfg.apiKey || !cfg.projectId) return false;
     initWithConfig({
       apiKey: cfg.apiKey,
       authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
       projectId: cfg.projectId,
       storageBucket: cfg.storageBucket || `${cfg.projectId}.firebasestorage.app`,
       messagingSenderId: cfg.messagingSenderId || '',
-      appId: cfg.appId,
+      appId: cfg.appId || '',
       databaseId: cfg.databaseId || DEFAULT_DATABASE_ID
     });
     return true;

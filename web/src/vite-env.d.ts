@@ -15,6 +15,18 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
+interface FirebaseDefaultInjection {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+  databaseId: string;
+}
+
+declare const __ASTA_FIREBASE_DEFAULTS__: FirebaseDefaultInjection | null;
+
 interface AstaDesktopBridge {
   readonly platform: 'WINDOWS';
   readonly deviceName: string;

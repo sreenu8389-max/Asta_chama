@@ -353,30 +353,31 @@ export function App() {
     };
   }, [firebaseReady, verifyOrClaimSession]);
 
-  // Subscribe to public leaderboard, announcements, friends & open rooms
+  // Subscribe to public announcements
   useEffect(() => {
     if (!firebaseReady) return;
-    const unsubLb = observeLeaderboard(setLeaderboard);
     const unsubAnn = observeAnnouncements(setAnnouncements);
     return () => {
-      unsubLb();
       unsubAnn();
     };
   }, [firebaseReady]);
 
   useEffect(() => {
     if (!firebaseReady || !user) {
+      setLeaderboard([]);
       setFriends([]);
       setIncomingRequests([]);
       setOutgoingRequestUids(new Set());
       setOpenRooms([]);
       return;
     }
+    const unsubLb = observeLeaderboard(setLeaderboard);
     const unsubFr = observeFriends(user.uid, setFriends);
     const unsubIn = observeIncomingFriendRequests(user.uid, setIncomingRequests);
     const unsubOut = observeOutgoingFriendRequests(user.uid, setOutgoingRequestUids);
     const unsubRooms = observeOpenAndMyMatches(user.uid, setOpenRooms);
     return () => {
+      unsubLb();
       unsubFr();
       unsubIn();
       unsubOut();
@@ -802,7 +803,17 @@ export function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in cancelled or failed.');
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: unknown }).code) : '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setAuthError(`Google Sign-In needs "${host}" added under Firebase Console → Authentication → Settings → Authorized domains.`);
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError('Your browser blocked the Google Sign-In popup. Please allow popups and try again.');
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError(null);
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Sign-in cancelled or failed.');
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -1521,7 +1532,7 @@ export function App() {
             </div>
           )}
 
-          <LeaderboardCard rows={leaderboard} configured={firebaseReady} />
+          <LeaderboardCard rows={leaderboard} configured={firebaseReady} signedIn={Boolean(user)} />
         </div>
       )}
 

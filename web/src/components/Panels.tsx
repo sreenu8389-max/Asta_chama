@@ -57,12 +57,22 @@ export function OnlineStatusBanner({
   );
 }
 
-export function LeaderboardCard({ rows, configured }: { rows: OnlineProfile[]; configured: boolean }) {
+export function LeaderboardCard({
+  rows,
+  configured,
+  signedIn
+}: {
+  rows: OnlineProfile[];
+  configured: boolean;
+  signedIn: boolean;
+}) {
   return (
     <div className="card">
       <h2>Global Leaderboard</h2>
       {!configured ? (
-        <p className="muted-sm">Live player rankings appear automatically once online play is enabled in this build.</p>
+        <p className="muted-sm">Live player rankings appear automatically once online play is enabled.</p>
+      ) : !signedIn ? (
+        <p className="muted-sm">Sign in with Google to view live player rankings across Android, Web, and Windows PC.</p>
       ) : rows.length === 0 ? (
         <p className="muted-sm">No public leaderboard entries yet. Finish an online match to claim #1!</p>
       ) : (

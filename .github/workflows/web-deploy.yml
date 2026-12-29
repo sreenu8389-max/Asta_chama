@@ -45,10 +45,12 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Check Firebase Web App Configuration
+      - name: Check Firebase Configuration Source
         run: |
-          if [ -z "$VITE_FIREBASE_API_KEY" ] || [ -z "$VITE_FIREBASE_PROJECT_ID" ] || [ -z "$VITE_FIREBASE_APP_ID" ]; then
-            echo "::warning::VITE_FIREBASE_API_KEY / PROJECT_ID / APP_ID secrets are not set. The app will run in offline/local mode until configured in GitHub Secrets or via firebase-config.json."
+          if [ -n "$VITE_FIREBASE_API_KEY" ] && [ -n "$VITE_FIREBASE_PROJECT_ID" ]; then
+            echo "Using VITE_FIREBASE_* GitHub Secrets override."
+          else
+            echo "Auto-connecting Web app to app/google-services.json + firebase.json (no GitHub Secrets required)."
           fi
 
       - name: Install Web Dependencies
