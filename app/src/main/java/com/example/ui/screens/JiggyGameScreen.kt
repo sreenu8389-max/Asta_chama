@@ -36,6 +36,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -57,6 +59,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,11 +68,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +98,7 @@ import com.example.ui.components.HistoryAndScoreContent
 import com.example.ui.components.HistoryAndScoreModalSheet
 import com.example.ui.components.LatestTurnStrip
 import com.example.ui.components.MatchSetupDialog
+import com.example.ui.components.OnlineMatchChatSheet
 import com.example.ui.components.OnlineVoiceChatBar
 import com.example.ui.components.PlayersMatchupHud
 import com.example.ui.components.VictoryDialog
@@ -128,6 +133,8 @@ fun JiggyGameScreen(
     onToggleMic: (Boolean) -> Unit = {},
     onToggleSpeaker: () -> Unit = {},
     onToggleLoudspeaker: () -> Unit = {},
+    onOpenChat: (Boolean) -> Unit = {},
+    onSendChatMessage: (String) -> Unit = {},
     onRateApp: (() -> Unit)? = null,
     onRespondTeammateBotOffer: (acceptBot: Boolean) -> Unit = {},
     onOpenHardLevelComingSoon: () -> Unit = {},
@@ -148,7 +155,17 @@ fun JiggyGameScreen(
         uiState.isRolling ||
         (uiState.isOnlineMatch && uiState.onlineMatchStatus == OnlineMatchStatus.ACTIVE)
 
+    val isOnlineMatchActive = uiState.isOnlineMatch &&
+        uiState.onlineMatchStatus == OnlineMatchStatus.ACTIVE &&
+        uiState.matchWinner == null
+
     var showSidePlayersPanel by remember { mutableStateOf(false) }
+    var sentFriendRequestUids by remember(uiState.onlineMatchId) { mutableStateOf(emptySet<String>()) }
+
+    val handleSendFriendRequest: (String, String, String) -> Unit = { uid, name, activeMatchId ->
+        sentFriendRequestUids = sentFriendRequestUids + uid
+        onSendInGameFriendRequest(uid, name, activeMatchId)
+    }
 
     LaunchedEffect(isPlayInProgress) {
         if (!isPlayInProgress) {
@@ -254,12 +271,15 @@ fun JiggyGameScreen(
                             uiState = uiState,
                             localUserUid = localUserUid,
                             existingFriendUids = existingFriendUids,
-                            onSendInGameFriendRequest = onSendInGameFriendRequest,
+                            sentFriendRequestUids = sentFriendRequestUids,
+                            onSendInGameFriendRequest = handleSendFriendRequest,
                             onStartWaitingEarly = onStartWaitingEarly,
                             onBackToOnlineLobby = onBackToOnlineLobby,
                             onToggleMic = onToggleMic,
                             onToggleSpeaker = onToggleSpeaker,
-                            onToggleLoudspeaker = onToggleLoudspeaker
+                            onToggleLoudspeaker = onToggleLoudspeaker,
+                            onOpenChat = { onOpenChat(true) },
+                            onOpenPremium = onOpenPremium
                         )
                     }
 
@@ -284,6 +304,14 @@ fun JiggyGameScreen(
                             localControlledSeat = uiState.localControlledSeat,
                             botPlayers = if (uiState.isOnlineMatch) emptySet() else uiState.botPlayers,
                             coinStyle = uiState.coinStyle,
+                            isOnlineMatchActive = isOnlineMatchActive,
+                            onlineSeatUids = uiState.onlineSeatUids,
+                            localUserUid = localUserUid,
+                            existingFriendUids = existingFriendUids,
+                            sentFriendRequestUids = sentFriendRequestUids,
+                            onSendFriendRequest = uiState.onlineMatchId?.let { activeId ->
+                                { uid, name -> handleSendFriendRequest(uid, name, activeId) }
+                            },
                             onPieceClick = onPieceClick
                         )
                     }
@@ -332,6 +360,13 @@ fun JiggyGameScreen(
                         onRollClick = onRollDice,
                         onSendEmoji = onSendEmoji
                     )
+
+                    if (isPlayInProgress) {
+                        PlayersCollapseBottomButton(
+                            uiState = uiState,
+                            onExpand = { showSidePlayersPanel = true }
+                        )
+                    }
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -408,12 +443,15 @@ fun JiggyGameScreen(
                         uiState = uiState,
                         localUserUid = localUserUid,
                         existingFriendUids = existingFriendUids,
-                        onSendInGameFriendRequest = onSendInGameFriendRequest,
+                        sentFriendRequestUids = sentFriendRequestUids,
+                        onSendInGameFriendRequest = handleSendFriendRequest,
                         onStartWaitingEarly = onStartWaitingEarly,
                         onBackToOnlineLobby = onBackToOnlineLobby,
                         onToggleMic = onToggleMic,
                         onToggleSpeaker = onToggleSpeaker,
-                        onToggleLoudspeaker = onToggleLoudspeaker
+                        onToggleLoudspeaker = onToggleLoudspeaker,
+                        onOpenChat = { onOpenChat(true) },
+                        onOpenPremium = onOpenPremium
                     )
                 }
 
@@ -438,6 +476,14 @@ fun JiggyGameScreen(
                         localControlledSeat = uiState.localControlledSeat,
                         botPlayers = if (uiState.isOnlineMatch) emptySet() else uiState.botPlayers,
                         coinStyle = uiState.coinStyle,
+                        isOnlineMatchActive = isOnlineMatchActive,
+                        onlineSeatUids = uiState.onlineSeatUids,
+                        localUserUid = localUserUid,
+                        existingFriendUids = existingFriendUids,
+                        sentFriendRequestUids = sentFriendRequestUids,
+                        onSendFriendRequest = uiState.onlineMatchId?.let { activeId ->
+                            { uid, name -> handleSendFriendRequest(uid, name, activeId) }
+                        },
                         onPieceClick = onPieceClick
                     )
                 }
@@ -520,6 +566,14 @@ fun JiggyGameScreen(
                     onSendEmoji = onSendEmoji
                 )
 
+                // Players collapsible button placed downside below the board & roll controls so it never overlaps any corner shell
+                if (isPlayInProgress) {
+                    PlayersCollapseBottomButton(
+                        uiState = uiState,
+                        onExpand = { showSidePlayersPanel = true }
+                    )
+                }
+
                 if (uiState.turnHistory.isNotEmpty()) {
                     LatestTurnStrip(
                         matchMode = uiState.matchMode,
@@ -543,6 +597,16 @@ fun JiggyGameScreen(
             turnHistory = uiState.turnHistory,
             gameLevel = uiState.gameLevel,
             onDismiss = { onOpenHistory(false) }
+        )
+    }
+
+    if (uiState.isOnlineMatch && uiState.showChatSheet) {
+        OnlineMatchChatSheet(
+            messages = uiState.chatMessages,
+            localUserUid = localUserUid,
+            matchMode = uiState.matchMode,
+            onSendMessage = onSendChatMessage,
+            onDismiss = { onOpenChat(false) }
         )
     }
 
@@ -627,87 +691,8 @@ fun JiggyGameScreen(
         )
     }
 
-    // While playing, Players & Coins details collapse neatly to the side edge!
+    // Slide-out right-side Players & Coins details drawer (triggered from downside button below board)
     if (isPlayInProgress) {
-        AnimatedVisibility(
-            visible = !showSidePlayersPanel,
-            enter = fadeIn() + slideInHorizontally { it },
-            exit = fadeOut() + slideOutHorizontally { it },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 8.dp, end = 0.dp)
-        ) {
-            val activeAccent = paletteForSeat(uiState.currentTurn, uiState.matchMode).main
-            val expandCd = stringResource(R.string.players_panel_expand)
-            Surface(
-                onClick = { showSidePlayersPanel = true },
-                shape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                border = BorderStroke(1.5.dp, activeAccent.copy(alpha = 0.72f)),
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .semantics { contentDescription = expandCd }
-                    .testTag("players_side_toggle")
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Groups,
-                        contentDescription = null,
-                        tint = activeAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    // Colored dots indicating active turn & active players
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        uiState.activePlayers.forEach { seat ->
-                            val isTurn = seat == uiState.currentTurn
-                            val seatColor = paletteForSeat(seat, uiState.matchMode).main
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isTurn) 8.dp else 5.dp)
-                                    .background(
-                                        color = if (isTurn) seatColor else seatColor.copy(alpha = 0.45f),
-                                        shape = CircleShape
-                                    )
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.players_panel_label),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.layout { measurable, constraints ->
-                            val placeable = measurable.measure(
-                                constraints.copy(
-                                    minWidth = 0,
-                                    maxWidth = constraints.maxHeight.takeIf { it > 0 } ?: 400,
-                                    minHeight = 0,
-                                    maxHeight = constraints.maxWidth.takeIf { it > 0 } ?: 100
-                                )
-                            )
-                            layout(placeable.height, placeable.width) {
-                                placeable.placeWithLayer(
-                                    x = (placeable.height - placeable.width) / 2,
-                                    y = (placeable.width - placeable.height) / 2
-                                ) {
-                                    rotationZ = -90f
-                                }
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
         // Scrim behind open side drawer
         AnimatedVisibility(
             visible = showSidePlayersPanel,
@@ -770,9 +755,7 @@ fun JiggyGameScreen(
                         }
                         IconButton(
                             onClick = { showSidePlayersPanel = false },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("players_side_close")
+                            modifier = Modifier.testTag("players_side_close")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
@@ -802,6 +785,14 @@ fun JiggyGameScreen(
                             localControlledSeat = uiState.localControlledSeat,
                             botPlayers = if (uiState.isOnlineMatch) emptySet() else uiState.botPlayers,
                             coinStyle = uiState.coinStyle,
+                            isOnlineMatchActive = isOnlineMatchActive,
+                            onlineSeatUids = uiState.onlineSeatUids,
+                            localUserUid = localUserUid,
+                            existingFriendUids = existingFriendUids,
+                            sentFriendRequestUids = sentFriendRequestUids,
+                            onSendFriendRequest = uiState.onlineMatchId?.let { activeId ->
+                                { uid, name -> handleSendFriendRequest(uid, name, activeId) }
+                            },
                             onPieceClick = { pieceId ->
                                 onPieceClick(pieceId)
                                 showSidePlayersPanel = false
@@ -816,16 +807,95 @@ fun JiggyGameScreen(
 }
 
 @Composable
+private fun PlayersCollapseBottomButton(
+    uiState: JiggyUiState,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeAccent = paletteForSeat(uiState.currentTurn, uiState.matchMode).main
+    val expandCd = stringResource(R.string.players_panel_expand)
+    val currentName = uiState.effectivePlayerName(uiState.currentTurn)
+
+    Surface(
+        onClick = onExpand,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        border = BorderStroke(1.2.dp, activeAccent.copy(alpha = 0.6f)),
+        tonalElevation = 2.dp,
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = expandCd }
+            .testTag("players_side_toggle")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Groups,
+                    contentDescription = null,
+                    tint = activeAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "${stringResource(R.string.players_panel_label)} • $currentName",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                uiState.activePlayers.forEach { seat ->
+                    val isTurn = seat == uiState.currentTurn
+                    val seatColor = paletteForSeat(seat, uiState.matchMode).main
+                    Box(
+                        modifier = Modifier
+                            .size(if (isTurn) 9.dp else 6.dp)
+                            .background(
+                                color = if (isTurn) seatColor else seatColor.copy(alpha = 0.42f),
+                                shape = CircleShape
+                            )
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = activeAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun OnlineMatchBanner(
     uiState: JiggyUiState,
     localUserUid: String?,
     existingFriendUids: Set<String>,
+    sentFriendRequestUids: Set<String>,
     onSendInGameFriendRequest: (uid: String, name: String, activeMatchId: String) -> Unit,
     onStartWaitingEarly: (matchId: String) -> Unit,
     onBackToOnlineLobby: () -> Unit,
     onToggleMic: (Boolean) -> Unit,
     onToggleSpeaker: () -> Unit,
-    onToggleLoudspeaker: () -> Unit
+    onToggleLoudspeaker: () -> Unit,
+    onOpenChat: () -> Unit,
+    onOpenPremium: () -> Unit
 ) {
     val context = LocalContext.current
     val matchId = uiState.onlineMatchId ?: return
@@ -940,7 +1010,7 @@ private fun OnlineMatchBanner(
                 }
             }
 
-            // Add Friend is strictly enabled ONLY while an online game is actively in progress
+            // Add Friend with prominent + Friend Request icon while playing with non-friends
             if (isActivelyPlaying && nonFriendCoPlayers.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -949,24 +1019,76 @@ private fun OnlineMatchBanner(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
                     Text(
                         text = "Add Friend:",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
                     nonFriendCoPlayers.forEach { (seat, uid) ->
                         val name = uiState.playerName(seat)
-                        OutlinedButton(
-                            onClick = { onSendInGameFriendRequest(uid, name, matchId) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        val isSent = uid in sentFriendRequestUids
+                        val chipColor = if (isSent) CenterGoalGreen else MaterialTheme.colorScheme.primary
+                        val addFriendCd = stringResource(R.string.online_add_friend_cd, name)
+                        Box(
                             modifier = Modifier
-                                .height(30.dp)
-                                .testTag("in_game_add_friend_$uid")
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(
+                                    enabled = !isSent,
+                                    role = Role.Button
+                                ) { onSendInGameFriendRequest(uid, name, matchId) }
+                                .semantics { contentDescription = addFriendCd }
+                                .testTag("in_game_add_friend_$uid"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.PersonAdd, contentDescription = "Send friend request to $name", modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(name, fontSize = 11.sp, maxLines = 1)
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = chipColor.copy(alpha = 0.13f),
+                                border = BorderStroke(1.2.dp, chipColor.copy(alpha = 0.72f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .height(32.dp)
+                                        .padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = chipColor,
+                                        modifier = Modifier.size(18.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (isSent) Icons.Rounded.Check else Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.PersonAdd,
+                                        contentDescription = null,
+                                        tint = chipColor,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isSent) "$name • ${stringResource(R.string.online_add_friend_sent)}" else name,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = chipColor,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1014,11 +1136,15 @@ private fun OnlineMatchBanner(
                 isMicMuted = uiState.isMicMuted,
                 isSpeakerMuted = uiState.isSpeakerMuted,
                 isLoudspeakerEnabled = uiState.isLoudspeakerEnabled,
+                isPremiumSubscribed = uiState.isPremiumSubscribed,
+                unreadChatCount = uiState.unreadChatCount,
                 voiceParticipants = uiState.voiceParticipants,
                 matchMode = uiState.matchMode,
                 onToggleMic = onToggleMic,
                 onToggleSpeaker = onToggleSpeaker,
-                onToggleLoudspeaker = onToggleLoudspeaker
+                onToggleLoudspeaker = onToggleLoudspeaker,
+                onOpenChat = onOpenChat,
+                onOpenPremium = onOpenPremium
             )
         }
     }

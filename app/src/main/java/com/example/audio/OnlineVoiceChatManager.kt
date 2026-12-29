@@ -11,6 +11,9 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.util.Base64
 import android.util.Log
@@ -79,6 +82,8 @@ class OnlineVoiceChatManager(
     private var loudspeakerEnabled: Boolean = true
     @Volatile
     private var seqCounter: Long = 0L
+    @Volatile
+    private var suppressMicUntilMs: Long = 0L
 
     fun bindSession(
         matchId: String,
@@ -99,6 +104,7 @@ class OnlineVoiceChatManager(
             playedPacketKeys.clear()
         }
         seqCounter = 0L
+        suppressMicUntilMs = 0L
         ensurePlaybackConsumer()
         pushVoiceState(isSpeaking = false)
     }
@@ -263,10 +269,29 @@ class OnlineVoiceChatManager(
         }
     }
 
+    private fun isExternalHeadsetConnected(): Boolean {
+        val am = audioManager ?: return false
+        return try {
+            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            outputs.any { dev ->
+                dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun applyAudioRoutingSync() {
         val am = audioManager ?: return
         if (currentMatchId == null) return
         var selectedDevice: AudioDeviceInfo? = null
+        val headsetConnected = isExternalHeadsetConnected()
         synchronized(routingLock) {
             try {
                 if (!isAudioRoutingActive) {
@@ -277,7 +302,20 @@ class OnlineVoiceChatManager(
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val devices = am.availableCommunicationDevices
-                    if (loudspeakerEnabled) {
+                    if (headsetConnected) {
+                        val headset = devices.firstOrNull {
+                            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                        }
+                        if (headset != null) {
+                            am.setCommunicationDevice(headset)
+                            selectedDevice = headset
+                        } else {
+                            am.clearCommunicationDevice()
+                        }
+                    } else if (loudspeakerEnabled) {
                         val speaker = devices.firstOrNull {
                             it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
                         }
@@ -287,9 +325,7 @@ class OnlineVoiceChatManager(
                         }
                     } else {
                         val earpiece = devices.firstOrNull {
-                            it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE ||
-                                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
                         }
                         if (earpiece != null) {
                             am.setCommunicationDevice(earpiece)
@@ -300,21 +336,27 @@ class OnlineVoiceChatManager(
                     }
                 } else {
                     @Suppress("DEPRECATION")
-                    am.isSpeakerphoneOn = loudspeakerEnabled
+                    am.isSpeakerphoneOn = loudspeakerEnabled && !headsetConnected
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "Audio routing update skipped", t)
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            synchronized(playbackLock) {
-                try {
-                    val track = playTrack
-                    if (track != null && track.state == AudioTrack.STATE_INITIALIZED) {
+        synchronized(playbackLock) {
+            try {
+                val track = playTrack
+                if (track != null && track.state == AudioTrack.STATE_INITIALIZED) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         track.preferredDevice = selectedDevice
                     }
-                } catch (_: Throwable) {
+                    val gain = if (loudspeakerEnabled && !headsetConnected) {
+                        LOUDSPEAKER_PLAYBACK_GAIN
+                    } else {
+                        EARPIECE_PLAYBACK_GAIN
+                    }
+                    track.setVolume(AudioTrack.getMaxVolume() * gain)
                 }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -365,9 +407,11 @@ class OnlineVoiceChatManager(
 
     @SuppressLint("MissingPermission")
     private fun createBestAudioRecord(): RecorderSetup? {
+        // Prefer 16kHz VOICE_COMMUNICATION first because Android hardware DSP AEC/NS
+        // engages far more reliably at 16kHz wideband than at 8kHz narrowband.
         val configs = listOf(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION to TARGET_SAMPLE_RATE,
             MediaRecorder.AudioSource.VOICE_COMMUNICATION to WIDEBAND_SAMPLE_RATE,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION to TARGET_SAMPLE_RATE,
             MediaRecorder.AudioSource.MIC to WIDEBAND_SAMPLE_RATE,
             MediaRecorder.AudioSource.MIC to TARGET_SAMPLE_RATE
         )
@@ -434,7 +478,33 @@ class OnlineVoiceChatManager(
                 val captureRate = setup.sampleRate
                 val captureChunkSamples = (captureRate * CHUNK_DURATION_MS) / 1000
                 activeRecorderRef.set(recorder)
+                var aec: AcousticEchoCanceler? = null
+                var ns: NoiseSuppressor? = null
+                var agc: AutomaticGainControl? = null
                 try {
+                    val sessionId = recorder.audioSessionId
+                    try {
+                        if (AcousticEchoCanceler.isAvailable()) {
+                            aec = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+                        }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "AEC unavailable on this device", t)
+                    }
+                    try {
+                        if (NoiseSuppressor.isAvailable()) {
+                            ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+                        }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "NoiseSuppressor unavailable on this device", t)
+                    }
+                    try {
+                        if (AutomaticGainControl.isAvailable()) {
+                            agc = AutomaticGainControl.create(sessionId)?.apply { enabled = true }
+                        }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "AGC unavailable on this device", t)
+                    }
+
                     recorder.startRecording()
                     if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                         micMuted = true
@@ -465,6 +535,22 @@ class OnlineVoiceChatManager(
                         }
                         val minSamples = (captureRate * 50) / 1000
                         if (offset < minSamples) continue
+
+                        // Suppress microphone pickup while the built-in loudspeaker is playing remote
+                        // audio (+ acoustic tail) so remote voices never loop back as heavy echo.
+                        val nowMs = System.currentTimeMillis()
+                        val speakerEchoGateActive = loudspeakerEnabled &&
+                            !speakerMuted &&
+                            !isExternalHeadsetConnected() &&
+                            nowMs < suppressMicUntilMs
+
+                        if (speakerEchoGateActive) {
+                            if (wasSpeaking) {
+                                wasSpeaking = false
+                                pushVoiceState(isSpeaking = false)
+                            }
+                            continue
+                        }
 
                         val rms = computeRms(pcmBuffer, offset)
                         val speakingNow = rms >= VOICE_RMS_THRESHOLD
@@ -500,6 +586,9 @@ class OnlineVoiceChatManager(
                     onRecordingError?.invoke("Voice chat microphone stopped")
                 } finally {
                     activeRecorderRef.compareAndSet(recorder, null)
+                    try { aec?.release() } catch (_: Throwable) {}
+                    try { ns?.release() } catch (_: Throwable) {}
+                    try { agc?.release() } catch (_: Throwable) {}
                     try {
                         if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                             recorder.stop()
@@ -554,7 +643,8 @@ class OnlineVoiceChatManager(
         if (existing != null && existing.state == AudioTrack.STATE_INITIALIZED) {
             return existing
         }
-        val candidateRates = listOf(TARGET_SAMPLE_RATE, WIDEBAND_SAMPLE_RATE)
+        val candidateRates = listOf(WIDEBAND_SAMPLE_RATE, TARGET_SAMPLE_RATE)
+        val headsetConnected = isExternalHeadsetConnected()
         for (rate in candidateRates) {
             val minBuf = AudioTrack.getMinBufferSize(
                 rate,
@@ -587,7 +677,7 @@ class OnlineVoiceChatManager(
                     track.release()
                     continue
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !headsetConnected) {
                     val targetType = if (loudspeakerEnabled) {
                         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
                     } else {
@@ -599,7 +689,12 @@ class OnlineVoiceChatManager(
                         track.preferredDevice = targetDevice
                     }
                 }
-                track.setVolume(AudioTrack.getMaxVolume())
+                val gain = if (loudspeakerEnabled && !headsetConnected) {
+                    LOUDSPEAKER_PLAYBACK_GAIN
+                } else {
+                    EARPIECE_PLAYBACK_GAIN
+                }
+                track.setVolume(AudioTrack.getMaxVolume() * gain)
                 track.play()
                 playTrack = track
                 playTrackSampleRate = rate
@@ -619,6 +714,13 @@ class OnlineVoiceChatManager(
         if (speakerMuted || compressed.isEmpty()) return
         applyAudioRoutingSync()
         val pcm8k = ShortArray(compressed.size) { i -> muLawToLinear(compressed[i]) }
+        val chunkDurationMs = ((pcm8k.size * 1000L) / TARGET_SAMPLE_RATE).coerceIn(120L, 1200L)
+        if (loudspeakerEnabled && !isExternalHeadsetConnected()) {
+            val gateUntil = System.currentTimeMillis() + chunkDurationMs + ECHO_TAIL_MS
+            if (gateUntil > suppressMicUntilMs) {
+                suppressMicUntilMs = gateUntil
+            }
+        }
         synchronized(playbackLock) {
             if (speakerMuted || currentMatchId == null) return
             try {
@@ -682,8 +784,11 @@ class OnlineVoiceChatManager(
         private const val TAG = "OnlineVoiceChat"
         const val TARGET_SAMPLE_RATE = 8000
         private const val WIDEBAND_SAMPLE_RATE = 16000
-        private const val CHUNK_DURATION_MS = 400
-        private const val VOICE_RMS_THRESHOLD = 320.0
+        private const val CHUNK_DURATION_MS = 300
+        private const val VOICE_RMS_THRESHOLD = 480.0
+        private const val ECHO_TAIL_MS = 480L
+        private const val LOUDSPEAKER_PLAYBACK_GAIN = 0.68f
+        private const val EARPIECE_PLAYBACK_GAIN = 0.95f
 
         private const val MULAW_BIAS = 0x84
         private const val MULAW_MAX = 0x7FFF

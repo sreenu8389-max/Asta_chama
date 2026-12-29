@@ -221,6 +221,11 @@ fun PremiumSubscriptionDialog(
                         title = "3 Interactive 3D Boards + Hard Level + Ad-Free",
                         detail = "Mahishmati Temple 3D, Command Deck 3D, Cyber Speedway 3D, zero ads & Pedda Asta Chamma access"
                     )
+                    PremiumPerkRow(
+                        icon = Icons.Filled.WorkspacePremium,
+                        title = "Live Voice Chat & In-Match Text Messages",
+                        detail = "Echo-cancelled live voice chat and instant text messages with opponents in online matches"
+                    )
 
                     Spacer(modifier = Modifier.height(2.dp))
 

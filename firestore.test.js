@@ -629,4 +629,193 @@ test("Online mid-game disconnect grace period, abandonedSeats, and 2x2 Fair Bot 
   );
 });
 
+test("Hard Level online matches: 16-32 pawns, 8 shell faces, score up to 16, guest join with seatHeartbeats, and turn sync succeed", async () => {
+  const created = new Date(Date.now() - 10000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const hardPieces = [];
+  for (let i = 1; i <= 8; i++) {
+    hardPieces.push(validPieceMap(`p1_pawn_${i}`, "ONE", i));
+    hardPieces.push(validPieceMap(`p2_pawn_${i}`, "TWO", i));
+  }
+
+  const hardPayload = {
+    ...validMatchCreatePayload(ALICE_UID, created),
+    gameLevel: "HARD",
+    lastRollFacesUp: [true, false, true, false, true, false, true, false],
+    pieces: hardPieces,
+    innerUnlockedSeats: [],
+    seatHeartbeats: { ONE: Date.now() - 1000 },
+    disconnectedSeats: {},
+    abandonedSeats: [],
+    botControlledSeats: {},
+  };
+
+  await assertSucceeds(
+    aliceDb.collection("matches").doc("match_hard").set(hardPayload)
+  );
+
+  // Guest Bob joins Hard match with seatHeartbeats -> ACTIVE
+  await assertSucceeds(
+    bobDb.collection("matches").doc("match_hard").update({
+      memberUids: [ALICE_UID, BOB_UID],
+      seatUids: { ONE: ALICE_UID, TWO: BOB_UID },
+      seatNames: { ONE: "Alice", TWO: "Bob" },
+      seatDiceModes: { ONE: "COWRIE_SHELLS", TWO: "COWRIE_SHELLS" },
+      seatHeartbeats: { ONE: Date.now() - 1000, TWO: Date.now() },
+      status: "ACTIVE",
+      currentTurn: "ONE",
+      pieces: hardPieces,
+      statusMessage: "Alice's turn — Roll to begin!",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Host Alice submits Hard-level turn with score 16, 8 faces, and innerUnlockedSeats
+  await assertSucceeds(
+    aliceDb.collection("matches").doc("match_hard").update({
+      turnCounter: 2,
+      turnPhase: "MOVING",
+      lastRollScore: 16,
+      lastRollFacesUp: [true, true, true, true, true, true, true, true],
+      pendingScores: [16],
+      innerUnlockedSeats: ["ONE"],
+      statusMessage: "Alice rolled 16 (Bonus Roll)!",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Stress test: 4-player Hard level (32 pawns + 40 turnHistory entries) must stay well under Firestore 1000-expression limit
+  const hard32Pieces = [];
+  for (const seat of ["ONE", "TWO", "THREE", "FOUR"]) {
+    for (let i = 1; i <= 8; i++) {
+      hard32Pieces.push(validPieceMap(`${seat}_pawn_${i}`, seat, i));
+    }
+  }
+  const bigHistory = Array.from({ length: 40 }, (_, idx) => ({
+    turnNumber: idx + 1,
+    playerId: "ONE",
+    playerName: "Alice",
+    tool: "COWRIE_SHELLS",
+    score: 8,
+    allSameSide: true,
+    facesUp: [true, true, true, true, false, false, false, false],
+    movedPieceLabel: "Pawn 1",
+    movedPieceType: "PAWN",
+    actionSummary: `Moved Pawn 1 on turn ${idx + 1}`,
+    capturedCount: 0,
+    grantedBonusRoll: true,
+    wasInvalidated: false,
+  }));
+
+  await assertSucceeds(
+    aliceDb.collection("matches").doc("match_hard_4p").set({
+      ...hardPayload,
+      matchMode: "FOUR_PLAYERS",
+      maxPlayers: 4,
+      pieces: hard32Pieces,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("matches").doc("match_hard_4p").update({
+      memberUids: [ALICE_UID, BOB_UID],
+      seatUids: { ONE: ALICE_UID, TWO: BOB_UID },
+      seatNames: { ONE: "Alice", TWO: "Bob" },
+      seatHeartbeats: { ONE: Date.now() - 1000, TWO: Date.now() },
+      status: "WAITING",
+      pieces: hard32Pieces,
+      statusMessage: "2/4 joined",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+  // Host starts early with 2 players on 4P Hard board and submits heavy turn update with 40 turnHistory items
+  await assertSucceeds(
+    aliceDb.collection("matches").doc("match_hard_4p").update({
+      status: "ACTIVE",
+      turnCounter: 41,
+      lastRollScore: 16,
+      lastRollFacesUp: [true, true, true, true, true, true, true, true],
+      pieces: hard32Pieces,
+      turnHistory: bigHistory,
+      statusMessage: "Heavy 4P Hard turn synced cleanly!",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Match chatMessages subcollection: members can send/read up to 200 chars; non-members, unauth, oversized, and edits are denied", async () => {
+  const created = new Date(Date.now() - 10000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const matchPayload = {
+    ...validMatchCreatePayload(ALICE_UID, created),
+    status: "ACTIVE",
+    memberUids: [ALICE_UID, BOB_UID],
+    seatUids: { ONE: ALICE_UID, TWO: BOB_UID },
+    seatNames: { ONE: "Alice", TWO: "Bob" },
+  };
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("matches").doc("match_chat").set(matchPayload);
+  });
+
+  // Match member Alice sends a valid chat message -> succeeds
+  await assertSucceeds(
+    aliceDb.collection("matches").doc("match_chat").collection("chatMessages").doc("m1").set({
+      senderUid: ALICE_UID,
+      senderSeat: "ONE",
+      senderName: "Alice",
+      message: "Good move!",
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Match member Bob reads chatMessages -> succeeds
+  await assertSucceeds(
+    bobDb.collection("matches").doc("match_chat").collection("chatMessages").get()
+  );
+
+  // Non-member Charlie and unauthenticated user cannot read or send
+  await assertFails(
+    charlieDb.collection("matches").doc("match_chat").collection("chatMessages").get()
+  );
+  await assertFails(
+    unauthDb.collection("matches").doc("match_chat").collection("chatMessages").get()
+  );
+  await assertFails(
+    charlieDb.collection("matches").doc("match_chat").collection("chatMessages").doc("m_charlie").set({
+      senderUid: CHARLIE_UID,
+      senderSeat: "ONE",
+      senderName: "Charlie",
+      message: "Sneaky!",
+      createdAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Oversized message (> 200 chars) rejected
+  await assertFails(
+    bobDb.collection("matches").doc("match_chat").collection("chatMessages").doc("m_big").set({
+      senderUid: BOB_UID,
+      senderSeat: "TWO",
+      senderName: "Bob",
+      message: "a".repeat(201),
+      createdAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Immutability: update and delete are forbidden
+  await assertFails(
+    aliceDb.collection("matches").doc("match_chat").collection("chatMessages").doc("m1").update({
+      message: "Edited!",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("matches").doc("match_chat").collection("chatMessages").doc("m1").delete()
+  );
+});
+
 

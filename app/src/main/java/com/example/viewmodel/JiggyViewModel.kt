@@ -87,6 +87,7 @@ class JiggyViewModel(
     private var milestoneJob: Job? = null
     private var onlineObserveJob: Job? = null
     private var reactionsObserveJob: Job? = null
+    private var chatMessagesObserveJob: Job? = null
     private var voiceStatesObserveJob: Job? = null
     private var voicePacketsObserveJob: Job? = null
     private var heartbeatJob: Job? = null
@@ -106,8 +107,10 @@ class JiggyViewModel(
     private var hardPendingKillCancel: HardKillCancelState? = null
     private var localHasInitializedPrefs = false
     private val seenRemoteReactionIds = LinkedHashSet<String>()
+    private val seenChatMessageIds = LinkedHashSet<String>()
     private val recordedStatsMatchIds = LinkedHashSet<String>()
     private var reactionsSeededForMatch = false
+    private var chatSeededForMatch = false
     @Volatile
     private var isAdShowing: Boolean = false
     @Volatile
@@ -298,6 +301,7 @@ class JiggyViewModel(
         val repo = onlineRepository ?: return
         onlineObserveJob?.cancel()
         reactionsObserveJob?.cancel()
+        chatMessagesObserveJob?.cancel()
         voiceStatesObserveJob?.cancel()
         voicePacketsObserveJob?.cancel()
         heartbeatJob?.cancel()
@@ -309,11 +313,20 @@ class JiggyViewModel(
         milestoneJob?.cancel()
         pendingRolls = emptyList()
         seenRemoteReactionIds.clear()
+        seenChatMessageIds.clear()
         timeoutResolveInFlight.clear()
         lastObservedOnlineRoom = null
         reactionsSeededForMatch = false
+        chatSeededForMatch = false
         voiceChatManager?.unbind()
-        _uiState.update { it.copy(isMicMuted = true) }
+        _uiState.update {
+            it.copy(
+                isMicMuted = true,
+                chatMessages = emptyList(),
+                unreadChatCount = 0,
+                showChatSheet = false
+            )
+        }
 
         onlineObserveJob = viewModelScope.launch {
             repo.observeMatch(matchId)
@@ -456,6 +469,29 @@ class JiggyViewModel(
             }
         }
 
+        chatMessagesObserveJob = viewModelScope.launch {
+            repo.observeChatMessages(matchId).collect { list ->
+                if (!chatSeededForMatch) {
+                    chatSeededForMatch = true
+                    list.forEach { msg ->
+                        if (msg.id.isNotBlank()) seenChatMessageIds.add(msg.id)
+                    }
+                    _uiState.update { it.copy(chatMessages = list) }
+                } else {
+                    var newlyAddedFromOthers = 0
+                    list.forEach { msg ->
+                        if (msg.id.isNotBlank() && seenChatMessageIds.add(msg.id) && msg.senderUid != localUid) {
+                            newlyAddedFromOthers++
+                        }
+                    }
+                    _uiState.update { st ->
+                        val nextUnread = if (st.showChatSheet) 0 else st.unreadChatCount + newlyAddedFromOthers
+                        st.copy(chatMessages = list, unreadChatCount = nextUnread)
+                    }
+                }
+            }
+        }
+
         voiceStatesObserveJob = viewModelScope.launch {
             repo.observeVoiceStates(matchId).collect { states ->
                 _uiState.update { it.copy(voiceParticipants = states) }
@@ -464,7 +500,9 @@ class JiggyViewModel(
 
         voicePacketsObserveJob = viewModelScope.launch {
             repo.observeVoicePackets(matchId).collect { packets ->
-                voiceChatManager?.onIncomingPackets(packets, localUid)
+                if (_uiState.value.isPremiumSubscribed) {
+                    voiceChatManager?.onIncomingPackets(packets, localUid)
+                }
             }
         }
     }
@@ -532,6 +570,8 @@ class JiggyViewModel(
         onlineObserveJob = null
         reactionsObserveJob?.cancel()
         reactionsObserveJob = null
+        chatMessagesObserveJob?.cancel()
+        chatMessagesObserveJob = null
         voiceStatesObserveJob?.cancel()
         voiceStatesObserveJob = null
         voicePacketsObserveJob?.cancel()
@@ -813,6 +853,9 @@ class JiggyViewModel(
                 displayName = room.seatNames[localSeat] ?: localSeat.defaultName,
                 defaultLoudspeaker = true
             )
+            if (!updatedUiState.isPremiumSubscribed) {
+                voiceChatManager?.setSpeakerMuted(true)
+            }
         }
 
         // Play audio feedback when remote updates arrive
@@ -2375,13 +2418,19 @@ class JiggyViewModel(
 
     fun updatePremiumEntitlement(isPremium: Boolean) {
         val effectivePremium = isPremium || PremiumBillingState.isNewYearLaunchPromoActive()
+        if (!effectivePremium) {
+            voiceChatManager?.setMicMuted(true, false)
+            voiceChatManager?.setSpeakerMuted(true)
+        }
         _uiState.update { cur ->
             val nextBoard = if (!effectivePremium && cur.boardStyle.isPremium) BoardStyle.GREEN_MARBLE_BRASS else cur.boardStyle
             val nextCoin = if (!effectivePremium && cur.coinStyle.isPremium) CoinStyle.LACQUERED_CROWN else cur.coinStyle
             cur.copy(
                 isPremiumSubscribed = effectivePremium,
                 boardStyle = nextBoard,
-                coinStyle = nextCoin
+                coinStyle = nextCoin,
+                isMicMuted = if (!effectivePremium) true else cur.isMicMuted,
+                showChatSheet = if (!effectivePremium) false else cur.showChatSheet
             )
         }
     }
@@ -2456,7 +2505,47 @@ class JiggyViewModel(
         }
     }
 
+    fun setShowChatSheet(show: Boolean) {
+        if (show && !_uiState.value.isPremiumSubscribed) {
+            _uiState.update { it.copy(showPremiumDialog = true) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                showChatSheet = show,
+                unreadChatCount = if (show) 0 else it.unreadChatCount
+            )
+        }
+    }
+
+    fun sendMatchChatMessage(rawMessage: String) {
+        val state = _uiState.value
+        if (!state.isPremiumSubscribed) {
+            _uiState.update { it.copy(showPremiumDialog = true, showChatSheet = false) }
+            return
+        }
+        val clean = rawMessage.trim().take(200)
+        if (clean.isEmpty()) return
+        val matchId = state.onlineMatchId
+        val seat = state.localControlledSeat ?: state.currentTurn
+        val name = state.effectivePlayerName(seat)
+        if (state.isOnlineMatch && !matchId.isNullOrBlank() && onlineRepository != null) {
+            viewModelScope.launch {
+                onlineRepository.sendChatMessage(
+                    matchId = matchId,
+                    senderSeat = seat,
+                    senderName = name,
+                    message = clean
+                )
+            }
+        }
+    }
+
     fun toggleMicMuted(hasRecordPermission: Boolean) {
+        if (!_uiState.value.isPremiumSubscribed) {
+            _uiState.update { it.copy(showPremiumDialog = true) }
+            return
+        }
         val currentMuted = _uiState.value.isMicMuted
         val wantMuted = !currentMuted
         val mgr = voiceChatManager ?: return
@@ -2474,12 +2563,20 @@ class JiggyViewModel(
     }
 
     fun toggleSpeakerMuted() {
+        if (!_uiState.value.isPremiumSubscribed) {
+            _uiState.update { it.copy(showPremiumDialog = true) }
+            return
+        }
         val wantMuted = !_uiState.value.isSpeakerMuted
         voiceChatManager?.setSpeakerMuted(wantMuted)
         _uiState.update { it.copy(isSpeakerMuted = wantMuted) }
     }
 
     fun toggleLoudspeaker() {
+        if (!_uiState.value.isPremiumSubscribed) {
+            _uiState.update { it.copy(showPremiumDialog = true) }
+            return
+        }
         val wantLoudspeaker = !_uiState.value.isLoudspeakerEnabled
         voiceChatManager?.setLoudspeakerEnabled(wantLoudspeaker)
         _uiState.update {
@@ -2498,6 +2595,7 @@ class JiggyViewModel(
         milestoneJob?.cancel()
         onlineObserveJob?.cancel()
         reactionsObserveJob?.cancel()
+        chatMessagesObserveJob?.cancel()
         voiceStatesObserveJob?.cancel()
         voicePacketsObserveJob?.cancel()
         heartbeatJob?.cancel()

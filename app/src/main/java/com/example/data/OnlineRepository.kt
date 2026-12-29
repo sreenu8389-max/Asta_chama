@@ -12,6 +12,7 @@ import com.example.model.FriendRequestEntry
 import com.example.model.FriendRequestStatus
 import com.example.model.GameLevel
 import com.example.model.GamePiece
+import com.example.model.MatchChatMessage
 import com.example.model.MatchMode
 import com.example.model.MatchReaction
 import com.example.model.OnlineMatchRoom
@@ -828,7 +829,7 @@ class OnlineRepository(
             "activeToolForTurn" to initialTool.name,
             "lastRollScore" to 0,
             "lastRollTool" to initialTool.name,
-            "lastRollFacesUp" to listOf(true, false, true, false),
+            "lastRollFacesUp" to if (gameLevel == GameLevel.HARD) List(8) { it % 2 == 0 } else listOf(true, false, true, false),
             "pieces" to initialPieces.map { pieceToMap(it) },
             "startedSeats" to emptyList<String>(),
             "innerUnlockedSeats" to emptyList<String>(),
@@ -1079,7 +1080,7 @@ class OnlineRepository(
                 "currentTurn" to currentTurn.name,
                 "turnPhase" to turnPhase.name,
                 "turnCounter" to turnCounter,
-                "pendingScores" to pendingScores,
+                "pendingScores" to pendingScores.take(20),
                 "selectedScoreIndex" to selectedScoreIndex,
                 "pendingCaptureBonusRolls" to pendingCaptureBonusRolls,
                 "turnHadBonusTrigger" to turnHadBonusTrigger,
@@ -1457,6 +1458,55 @@ class OnlineRepository(
                     "senderSeat" to senderSeat.name,
                     "senderName" to senderName.trim().ifEmpty { senderSeat.defaultName }.take(30),
                     "emoji" to cleanEmoji,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeChatMessages(matchId: String): Flow<List<MatchChatMessage>> {
+        if (matchId.isBlank()) return flowOf(emptyList())
+        val path = "matches/$matchId/chatMessages"
+        return db.collection("matches").document(matchId).collection("chatMessages")
+            .orderBy("createdAt", Query.Direction.ASCENDING)
+            .limitToLast(60)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(MatchChatMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val unwrapped = unwrapFirestoreError(error)
+                if (auth.currentUser?.uid != null) {
+                    handleFirestoreError(unwrapped, OperationType.LIST, path)
+                }
+                emit(emptyList())
+            }
+    }
+
+    suspend fun sendChatMessage(
+        matchId: String,
+        senderSeat: PlayerId,
+        senderName: String,
+        message: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sign in required"))
+        val cleanMsg = message.trim().take(200)
+        if (cleanMsg.isEmpty() || matchId.isBlank()) return Result.success(Unit)
+        val docRef = db.collection("matches").document(matchId).collection("chatMessages").document()
+        val path = docRef.path
+        return try {
+            docRef.set(
+                mapOf(
+                    "senderUid" to uid,
+                    "senderSeat" to senderSeat.name,
+                    "senderName" to senderName.trim().ifEmpty { senderSeat.defaultName }.take(30),
+                    "message" to cleanMsg,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()

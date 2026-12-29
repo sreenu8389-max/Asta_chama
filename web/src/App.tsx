@@ -57,28 +57,55 @@ import {
   ensurePlayerProfile,
   joinRoomByCode,
   joinRoomById,
+  leaveWaitingRoom,
   observeAnnouncements,
+  observeChatMessages,
   observeFriends,
+  observeIncomingFriendRequests,
   observeLeaderboard,
   observeMatch,
   observeOpenAndMyMatches,
+  observeOutgoingFriendRequests,
+  observeReactions,
   pushOnlineMoveState,
+  recordOnlineMatchOutcome,
+  respondToFriendRequest,
+  sendChatMessage,
+  sendFriendRequest,
   sendReaction,
   serializePieces,
+  startMatchEarly,
   updateOnlinePresence,
   type AnnouncementDoc,
   type FriendDoc,
+  type FriendRequestDoc,
+  type MatchChatMessage,
   type OnlineMatchDoc,
   type OnlineProfile
 } from './onlineService';
+import {
+  buildInviteUrl,
+  formatCoinStyleLabel,
+  formatDiceLabel,
+  formatLevelLabel,
+  formatModeLabel,
+  formatModeShort
+} from './game/labels';
 import { soundFx } from './sound';
 import {
-  FirebaseConfigCard,
   FriendsAndAnnouncements,
   LeaderboardCard,
+  OnlineStatusBanner,
   RulesAndSetupTab,
   type LocalProfileStats
 } from './components/Panels';
+import { MatchChatPanel } from './components/MatchChatPanel';
+import {
+  ForcedLogoutModal,
+  LeaveRoomModal,
+  TakeoverModal,
+  VictoryModal
+} from './components/OnlineModals';
 
 type ActiveTab = 'PLAY' | 'ONLINE' | 'ACCOUNT' | 'RULES';
 
@@ -180,6 +207,8 @@ export function App() {
   // Online lobby state
   const [leaderboard, setLeaderboard] = useState<OnlineProfile[]>([]);
   const [friends, setFriends] = useState<FriendDoc[]>([]);
+  const [incomingRequests, setIncomingRequests] = useState<FriendRequestDoc[]>([]);
+  const [outgoingRequestUids, setOutgoingRequestUids] = useState<Set<string>>(new Set());
   const [announcements, setAnnouncements] = useState<AnnouncementDoc[]>([]);
   const [openRooms, setOpenRooms] = useState<OnlineMatchDoc[]>([]);
   const [joinCodeInput, setJoinCodeInput] = useState(() => {
@@ -191,6 +220,15 @@ export function App() {
   const [activeOnlineMatchId, setActiveOnlineMatchId] = useState<string | null>(null);
   const [activeOnlineMatch, setActiveOnlineMatch] = useState<OnlineMatchDoc | null>(null);
   const [reactionToast, setReactionToast] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<MatchChatMessage[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatSending, setChatSending] = useState(false);
+  const [seenChatCount, setSeenChatCount] = useState(0);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [victoryDismissed, setVictoryDismissed] = useState(false);
+  const recordedOutcomeRef = useRef<string | null>(null);
+  const myOnlineCapturesRef = useRef<number>(0);
 
   // Game settings (default EASY matching Android)
   const [level, setLevel] = useState<GameLevel>('EASY');
@@ -329,21 +367,30 @@ export function App() {
   useEffect(() => {
     if (!firebaseReady || !user) {
       setFriends([]);
+      setIncomingRequests([]);
+      setOutgoingRequestUids(new Set());
       setOpenRooms([]);
       return;
     }
     const unsubFr = observeFriends(user.uid, setFriends);
+    const unsubIn = observeIncomingFriendRequests(user.uid, setIncomingRequests);
+    const unsubOut = observeOutgoingFriendRequests(user.uid, setOutgoingRequestUids);
     const unsubRooms = observeOpenAndMyMatches(user.uid, setOpenRooms);
     return () => {
       unsubFr();
+      unsubIn();
+      unsubOut();
       unsubRooms();
     };
   }, [firebaseReady, user]);
 
-  // Observe active online match and mirror state
+  // Observe active online match, reactions & text chat
   useEffect(() => {
     if (!activeOnlineMatchId || !firebaseReady) {
       setActiveOnlineMatch(null);
+      setChatMessages([]);
+      setSeenChatCount(0);
+      setChatOpen(false);
       return;
     }
     const unsub = observeMatch(activeOnlineMatchId, (room) => {
@@ -355,6 +402,7 @@ export function App() {
       setBonusOnSpecial(room.bonusTurnOnSpecial);
       setPieces(deserializePieces(room.pieces));
       setCurrentTurn(room.currentTurn);
+      setTurnCounter(room.turnCounter || 1);
       setInnerUnlocked(new Set((room.innerUnlockedSeats || []) as PlayerId[]));
       setFacesUp(room.lastRollFacesUp || []);
       setLastTool(room.lastRollTool || 'COWRIE_SHELLS');
@@ -364,10 +412,28 @@ export function App() {
         setWinner(room.winnerId as PlayerId);
       } else {
         setWinner(null);
+        setVictoryDismissed(false);
       }
     });
-    return () => unsub();
+    const unsubReactions = observeReactions(activeOnlineMatchId, (evt) => {
+      setReactionToast(`${evt.senderName}: ${evt.emoji}`);
+      window.setTimeout(() => setReactionToast(null), 2200);
+    });
+    const unsubChat = observeChatMessages(activeOnlineMatchId, (msgs) => {
+      setChatMessages(msgs);
+    });
+    return () => {
+      unsub();
+      unsubReactions();
+      unsubChat();
+    };
   }, [activeOnlineMatchId, firebaseReady]);
+
+  useEffect(() => {
+    if (chatOpen) {
+      setSeenChatCount(chatMessages.length);
+    }
+  }, [chatOpen, chatMessages.length]);
 
   // Derived board & seat variables
   const players = useMemo(() => activePlayersFor(mode), [mode]);
@@ -430,6 +496,10 @@ export function App() {
     if (botTimerRef.current) window.clearTimeout(botTimerRef.current);
     setActiveOnlineMatchId(null);
     setActiveOnlineMatch(null);
+    setVictoryDismissed(false);
+    setLeaveConfirmOpen(false);
+    recordedOutcomeRef.current = null;
+    myOnlineCapturesRef.current = 0;
     setLevel(nextLevel);
     setMode(nextMode);
     setPieces(createInitialPieces(nextMode, nextLevel));
@@ -576,6 +646,9 @@ export function App() {
       if (!isOnlineMatch && killed && currentTurn === 'ONE') {
         setLocalProfile((prev) => ({ ...prev, totalCaptures: prev.totalCaptures + move.capturesIds.length }));
       }
+      if (isOnlineMatch && killed && currentTurn === myOnlineSeat) {
+        myOnlineCapturesRef.current += move.capturesIds.length;
+      }
 
       const myFinished = nextPieces.filter((p) => p.owner === currentTurn && p.pathIndex === goalIdx).length;
       const teamWon =
@@ -607,7 +680,7 @@ export function App() {
             status: 'FINISHED',
             winnerId: currentTurn,
             winnerName: winLabel,
-            statusMessage: `${winLabel} wins the match!`
+            statusMessage: `${winLabel} wins the match!`.slice(0, 200)
           });
           return;
         }
@@ -615,6 +688,7 @@ export function App() {
         setInnerUnlocked(nextUnlocked);
         setPendingScore(null);
         setWinner(currentTurn);
+        setVictoryDismissed(false);
         setStatus(`${winLabel} wins!`);
         setLocalProfile((prev) => ({
           ...prev,
@@ -675,9 +749,24 @@ export function App() {
       team2Name,
       labelFor,
       activeOnlineMatchId,
-      turnCounter
+      turnCounter,
+      myOnlineSeat
     ]
   );
+
+  // Record finished online match stats once per match per signed-in player
+  useEffect(() => {
+    if (!isOnlineMatch || !activeOnlineMatch || !user || !myOnlineSeat) return;
+    if (activeOnlineMatch.status !== 'FINISHED' || !activeOnlineMatch.winnerId) return;
+    if (recordedOutcomeRef.current === activeOnlineMatch.id) return;
+    recordedOutcomeRef.current = activeOnlineMatch.id;
+    const wSeat = activeOnlineMatch.winnerId as PlayerId;
+    const iWon =
+      mode === 'TWO_TEAMS'
+        ? (wSeat === 'ONE' || wSeat === 'TWO') === (myOnlineSeat === 'ONE' || myOnlineSeat === 'TWO')
+        : wSeat === myOnlineSeat;
+    void recordOnlineMatchOutcome(user.uid, iWon, myOnlineCapturesRef.current);
+  }, [isOnlineMatch, activeOnlineMatch, user, myOnlineSeat, mode]);
 
   // Fair Bot AI auto-turn in local mode
   useEffect(() => {
@@ -808,12 +897,97 @@ export function App() {
     }
   };
 
+  const showToast = useCallback((msg: string) => {
+    setActionToast(msg);
+    window.setTimeout(() => setActionToast((cur) => (cur === msg ? null : cur)), 2400);
+  }, []);
+
   const handleReaction = async (emoji: string) => {
     if (!activeOnlineMatchId || !user || !myOnlineSeat) return;
-    setReactionToast(`You sent ${emoji}`);
-    window.setTimeout(() => setReactionToast(null), 1800);
     await sendReaction(activeOnlineMatchId, user.uid, myOnlineSeat, displayNameForUser, emoji);
   };
+
+  const handleSendChat = async (text: string) => {
+    if (!activeOnlineMatchId || !user || !myOnlineSeat) return;
+    setChatSending(true);
+    try {
+      await sendChatMessage(activeOnlineMatchId, user.uid, myOnlineSeat, displayNameForUser, text);
+    } finally {
+      setChatSending(false);
+    }
+  };
+
+  const handleCopyInvite = async () => {
+    if (!activeOnlineMatch) return;
+    const link = buildInviteUrl(activeOnlineMatch.inviteCode, activeOnlineMatch.id);
+    try {
+      await navigator.clipboard.writeText(link);
+      showToast(`Invite link copied! Code: ${activeOnlineMatch.inviteCode}`);
+    } catch {
+      showToast(`Share code: ${activeOnlineMatch.inviteCode}`);
+    }
+  };
+
+  const handleStartEarly = async () => {
+    if (!activeOnlineMatch) return;
+    await startMatchEarly(activeOnlineMatch.id, activeOnlineMatch.seatNames || {});
+    showToast('Match started!');
+  };
+
+  const handleConfirmLeaveRoom = async () => {
+    setLeaveConfirmOpen(false);
+    const match = activeOnlineMatch;
+    if (match && user && match.status === 'WAITING' && match.hostUid !== user.uid) {
+      try {
+        await leaveWaitingRoom(match.id, user.uid);
+      } catch {
+        // Non-fatal
+      }
+    }
+    if (user) {
+      await updateOnlinePresence(user.uid, 'ONLINE');
+    }
+    setActiveOnlineMatchId(null);
+    setActiveOnlineMatch(null);
+    setChatMessages([]);
+    setSeenChatCount(0);
+    setChatOpen(false);
+  };
+
+  const handleAddFriendInMatch = async (recipientUid: string, recipientName: string) => {
+    if (!activeOnlineMatch || !user) return;
+    try {
+      await sendFriendRequest({
+        senderUid: user.uid,
+        senderName: displayNameForUser,
+        recipientUid,
+        recipientName,
+        matchId: activeOnlineMatch.id
+      });
+      setOutgoingRequestUids((prev) => new Set([...prev, recipientUid]));
+      showToast(`Friend request sent to ${recipientName}!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to send friend request.');
+    }
+  };
+
+  const handleRespondFriendRequest = async (req: FriendRequestDoc, accept: boolean) => {
+    if (!user) return;
+    try {
+      await respondToFriendRequest({
+        request: req,
+        accept,
+        myUid: user.uid,
+        myName: displayNameForUser
+      });
+      showToast(accept ? `${req.senderName} added to your friends!` : 'Friend request declined.');
+    } catch {
+      showToast('Could not update friend request.');
+    }
+  };
+
+  const friendUidSet = useMemo(() => new Set(friends.map((f) => f.friendUid)), [friends]);
+  const unreadChatCount = Math.max(0, chatMessages.length - seenChatCount);
 
   // Board piece lookup
   const piecesByCoord = useMemo(() => {
@@ -879,10 +1053,12 @@ export function App() {
                 Sign Out
               </button>
             </>
-          ) : (
+          ) : firebaseReady ? (
             <button className="btn btn-gold" onClick={handleSignIn} disabled={authBusy}>
-              {authBusy ? 'Signing in…' : firebaseReady ? 'Sign in with Google' : 'Connect Online'}
+              {authBusy ? 'Signing in…' : 'Sign in with Google'}
             </button>
+          ) : (
+            <span className="offline-pill">Local Play</span>
           )}
         </div>
       </header>
@@ -895,8 +1071,23 @@ export function App() {
 
       {authError && <div className="banner banner-error">{authError}</div>}
       {joinCodeInput && activeTab !== 'ONLINE' && !isOnlineMatch && (
-        <div className="banner banner-info">
-          Invite code detected: <strong>{joinCodeInput}</strong>. Open the <strong>Online Lobby</strong> tab to join!
+        <div className="banner banner-info" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <span>
+            Invite code detected: <strong>{joinCodeInput}</strong>. Open the <strong>Online Lobby</strong> tab or launch the installed Android app directly!
+          </span>
+          {typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent) && (
+            <a
+              className="btn btn-gold"
+              style={{ textDecoration: 'none' }}
+              href={`intent://join?code=${encodeURIComponent(joinCodeInput)}${
+                typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('match')
+                  ? `&match=${encodeURIComponent(new URLSearchParams(window.location.search).get('match') || '')}`
+                  : ''
+              }#Intent;scheme=astachamma;package=com.aistudio.jiggyboard.svsiwn;S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id=com.aistudio.jiggyboard.svsiwn')};end`}
+            >
+              Open in Asta Chamma App
+            </a>
+          )}
         </div>
       )}
 
@@ -920,31 +1111,50 @@ export function App() {
           <section className="board-panel">
             {isOnlineMatch && activeOnlineMatch && (
               <div className="online-strip">
-                <span>
-                  Online Room <strong>{activeOnlineMatch.inviteCode}</strong> •{' '}
-                  {activeOnlineMatch.status === 'WAITING'
-                    ? 'Waiting for players...'
-                    : `You are ${myOnlineSeat ? labelFor(myOnlineSeat) : 'Spectator'}`}
-                </span>
+                <div className="row-inline">
+                  <span className="invite-code-pill">Room {activeOnlineMatch.inviteCode}</span>
+                  <button type="button" className="chip chip-sm" onClick={() => void handleCopyInvite()}>
+                    Copy Invite
+                  </button>
+                  {activeOnlineMatch.status === 'WAITING' &&
+                    user &&
+                    activeOnlineMatch.hostUid === user.uid &&
+                    activeOnlineMatch.memberUids.length >= 2 && (
+                      <button type="button" className="btn btn-gold btn-sm" onClick={() => void handleStartEarly()}>
+                        Start Now ({activeOnlineMatch.memberUids.length}/{activeOnlineMatch.maxPlayers})
+                      </button>
+                    )}
+                </div>
                 <div className="row-inline">
                   {REACTION_EMOJIS.map((em) => (
                     <button key={em} type="button" className="emoji-btn" onClick={() => void handleReaction(em)}>
                       {em}
                     </button>
                   ))}
+                  {myOnlineSeat && (
+                    <button
+                      type="button"
+                      className="chip chip-friend"
+                      onClick={() => {
+                        setChatOpen(true);
+                        setSeenChatCount(chatMessages.length);
+                      }}
+                    >
+                      Chat
+                      {unreadChatCount > 0 && <span className="chat-badge">{unreadChatCount}</span>}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="chip"
-                    onClick={() => {
-                      setActiveOnlineMatchId(null);
-                      setActiveOnlineMatch(null);
-                    }}
+                    className="chip chip-sm"
+                    onClick={() => setLeaveConfirmOpen(true)}
                   >
-                    Leave Room
+                    Leave
                   </button>
                 </div>
               </div>
             )}
+            {actionToast && <div className="toast-inline">{actionToast}</div>}
             {reactionToast && <div className="reaction-toast">{reactionToast}</div>}
 
             <div className="board-stage">
@@ -955,8 +1165,8 @@ export function App() {
                 <div
                   className={`board-grid ${gridClass}`}
                   style={{
-                    gridTemplateColumns: `repeat(${gridSize}, 1fr)`,
-                    gridTemplateRows: `repeat(${gridSize}, 1fr)`
+                    gridTemplateColumns: `repeat(${gridSize}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${gridSize}, minmax(0, 1fr))`
                   }}
                 >
                   {Array.from({ length: gridSize * gridSize }).map((_, idx) => {
@@ -1076,8 +1286,9 @@ export function App() {
                     key={m}
                     className={`chip ${mode === m ? 'chip-active' : ''}`}
                     onClick={() => resetMatch(level, m)}
+                    disabled={isOnlineMatch}
                   >
-                    {m === 'TWO_PLAYERS' ? '2P' : m === 'THREE_PLAYERS' ? '3P' : m === 'FOUR_PLAYERS' ? '4P' : '2×2'}
+                    {formatModeShort(m)}
                   </button>
                 ))}
               </div>
@@ -1105,11 +1316,11 @@ export function App() {
                 {(['LACQUERED_CROWN', 'ROYAL_LOTUS', 'SHIELD_CREST', 'MECHA_CAR'] as CoinStyle[]).map((cs) => (
                   <button
                     key={cs}
-                    title={cs}
+                    title={formatCoinStyleLabel(cs)}
                     className={`chip ${coinStyle === cs ? 'chip-active' : ''}`}
                     onClick={() => setCoinStyle(cs)}
                   >
-                    {COIN_GLYPHS[cs]}
+                    {COIN_GLYPHS[cs]} {formatCoinStyleLabel(cs)}
                   </button>
                 ))}
               </div>
@@ -1167,12 +1378,34 @@ export function App() {
                 {players.map((pl) => {
                   const homeGoal = pieces.filter((p) => p.owner === pl && p.pathIndex === goalIdx).length;
                   const unlocked = innerUnlocked.has(pl);
+                  const seatUid = activeOnlineMatch?.seatUids?.[pl];
+                  const canAddFriend =
+                    isOnlineMatch &&
+                    activeOnlineMatch?.status === 'ACTIVE' &&
+                    user &&
+                    seatUid &&
+                    seatUid !== user.uid &&
+                    !friendUidSet.has(seatUid);
+                  const requestSent = Boolean(seatUid && outgoingRequestUids.has(seatUid));
                   return (
                     <li key={pl} className={currentTurn === pl ? 'active-row' : ''}>
                       <span className="dot" style={{ backgroundColor: PLAYER_COLORS[pl] }} />
                       <span>{labelFor(pl)}</span>
+                      {canAddFriend && seatUid && (
+                        <button
+                          type="button"
+                          className="chip chip-friend"
+                          disabled={requestSent}
+                          title={requestSent ? 'Friend request sent' : `Add ${labelFor(pl)} as friend`}
+                          onClick={() => void handleAddFriendInMatch(seatUid, labelFor(pl))}
+                        >
+                          {requestSent ? 'Sent' : '+ Add'}
+                        </button>
+                      )}
                       <span className="score-meta">
-                        {unlocked ? 'Inner ✓ ' : ''}
+                        <span className={`unlock-pill ${unlocked ? 'unlock-yes' : 'unlock-no'}`}>
+                          {unlocked ? 'Inner ✓' : 'Outer'}
+                        </span>
                         {homeGoal}/{pawnsPerPlayer}
                       </span>
                     </li>
@@ -1216,7 +1449,7 @@ export function App() {
 
       {activeTab === 'ONLINE' && (
         <div className="stack-gap">
-          <FirebaseConfigCard configured={firebaseReady} />
+          <OnlineStatusBanner configured={firebaseReady} onPlayLocal={() => setActiveTab('PLAY')} />
 
           {firebaseReady && (
             <div className="two-col-cards">
@@ -1232,7 +1465,7 @@ export function App() {
                 ) : (
                   <div className="stack-gap-sm">
                     <p className="muted-sm">
-                      Uses your selected settings: <strong>{level}</strong> · <strong>{mode.replace('_', ' ')}</strong> · <strong>{diceMode.replace('_', ' ')}</strong>
+                      Uses your selected settings: <strong>{formatLevelLabel(level)}</strong> · <strong>{formatModeLabel(mode)}</strong> · <strong>{formatDiceLabel(diceMode)}</strong>
                     </p>
                     <div className="row">
                       <button className="btn btn-gold" disabled={lobbyBusy} onClick={() => void handleCreateRoom(true)}>
@@ -1269,8 +1502,10 @@ export function App() {
                     {openRooms.map((r) => (
                       <li key={r.id}>
                         <div>
-                          <strong>{r.inviteCode}</strong> · {r.gameLevel} · {r.memberUids.length}/{r.maxPlayers}
-                          <div className="muted-xs">{r.status} · Host: {r.seatNames?.ONE || 'Player'}</div>
+                          <strong>{r.inviteCode}</strong> · {formatLevelLabel(r.gameLevel)} · {r.memberUids.length}/{r.maxPlayers}
+                          <div className="muted-xs">
+                            {r.status === 'WAITING' ? 'Waiting' : 'In Progress'} · Host: {r.seatNames?.ONE || 'Player'}
+                          </div>
                         </div>
                         <button
                           className="btn btn-gold btn-sm score-meta"
@@ -1294,7 +1529,7 @@ export function App() {
         <div className="stack-gap">
           <div className="two-col-cards">
             <div className="card">
-              <h2>{user ? 'Synced Account' : 'Local Profile (Offline Simulation)'}</h2>
+              <h2>{user ? 'Synced Account' : 'Local Profile'}</h2>
               {user ? (
                 <div className="stack-gap-sm">
                   <div className="profile-header">
@@ -1314,7 +1549,7 @@ export function App() {
                   <div className="profile-header">
                     <span className="avatar-lg">{localProfile.displayName.slice(0, 1).toUpperCase()}</span>
                     <label style={{ flex: 1 }}>
-                      <span>Simulated Profile Name</span>
+                      <span>Player Display Name</span>
                       <input
                         maxLength={24}
                         value={localProfile.displayName}
@@ -1327,7 +1562,11 @@ export function App() {
                     <div className="stat-box"><strong>{localProfile.gamesWon}</strong><span>Wins</span></div>
                     <div className="stat-box"><strong>{localProfile.totalCaptures}</strong><span>Captures</span></div>
                   </div>
-                  <p className="muted-sm">Saved locally in this browser. Sign in with Google via Firebase to sync across Android, Web, and Windows PC.</p>
+                  <p className="muted-sm">
+                    {firebaseReady
+                      ? 'Saved locally on this device. Sign in with Google to sync stats across Android, Web, and Windows PC.'
+                      : 'Your local games, wins, and captures are saved right on this device.'}
+                  </p>
                   {firebaseReady && (
                     <button className="btn btn-gold" onClick={handleSignIn} disabled={authBusy}>
                       {authBusy ? 'Signing in…' : 'Sign in with Google'}
@@ -1357,7 +1596,13 @@ export function App() {
             </div>
           </div>
 
-          <FriendsAndAnnouncements friends={friends} announcements={announcements} signedIn={Boolean(user)} />
+          <FriendsAndAnnouncements
+            friends={friends}
+            incomingRequests={incomingRequests}
+            announcements={announcements}
+            signedIn={Boolean(user)}
+            onRespondRequest={(req, accept) => void handleRespondFriendRequest(req, accept)}
+          />
         </div>
       )}
 
@@ -1376,36 +1621,61 @@ export function App() {
         />
       )}
 
+      {chatOpen && isOnlineMatch && user && myOnlineSeat && (
+        <MatchChatPanel
+          messages={chatMessages}
+          myUid={user.uid}
+          proActive={effectiveProActive}
+          sending={chatSending}
+          onSend={handleSendChat}
+          onClose={() => setChatOpen(false)}
+        />
+      )}
+
+      {winner && !victoryDismissed && (
+        <VictoryModal
+          winnerId={winner}
+          winnerName={
+            activeOnlineMatch?.winnerName ||
+            (mode === 'TWO_TEAMS'
+              ? winner === 'ONE' || winner === 'TWO'
+                ? team1Name
+                : team2Name
+              : labelFor(winner))
+          }
+          isOnline={isOnlineMatch}
+          onPlayAgain={() => resetMatch(level, mode)}
+          onBackToLobby={() => {
+            setVictoryDismissed(true);
+            void handleConfirmLeaveRoom();
+            setActiveTab('ONLINE');
+          }}
+          onClose={() => setVictoryDismissed(true)}
+        />
+      )}
+
+      {leaveConfirmOpen && activeOnlineMatch && (
+        <LeaveRoomModal
+          inviteCode={activeOnlineMatch.inviteCode}
+          onConfirm={() => void handleConfirmLeaveRoom()}
+          onCancel={() => setLeaveConfirmOpen(false)}
+        />
+      )}
+
       {pendingTakeover && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h3>Log Out Other Device?</h3>
-            <p>
-              Your account is currently signed in on <strong>{pendingTakeover.deviceName}</strong> ({pendingTakeover.platform}).
-              Only 1 active login is allowed at a time. Continue here to log out the other device?
-            </p>
-            <div className="row">
-              <button className="btn btn-outline" onClick={handleCancelTakeover}>
-                Cancel &amp; Sign Out
-              </button>
-              <button className="btn btn-gold" onClick={handleConfirmTakeover}>
-                Log Out Other Device
-              </button>
-            </div>
-          </div>
-        </div>
+        <TakeoverModal
+          deviceName={pendingTakeover.deviceName}
+          platform={pendingTakeover.platform}
+          onCancel={() => void handleCancelTakeover()}
+          onConfirm={() => void handleConfirmTakeover()}
+        />
       )}
 
       {forcedLogoutMessage && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h3>Signed Out</h3>
-            <p>{forcedLogoutMessage}</p>
-            <button className="btn btn-gold" onClick={() => setForcedLogoutMessage(null)}>
-              OK
-            </button>
-          </div>
-        </div>
+        <ForcedLogoutModal
+          message={forcedLogoutMessage}
+          onDismiss={() => setForcedLogoutMessage(null)}
+        />
       )}
     </div>
   );

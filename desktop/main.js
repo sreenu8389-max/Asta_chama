@@ -1,6 +1,7 @@
 const { app, BrowserWindow, shell } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const gotLock = app.requestSingleInstanceLock();
@@ -58,6 +59,8 @@ async function createWindow() {
   const webDistDir = path.join(__dirname, 'web-dist');
   const started = await startLocalStaticServer(webDistDir);
   staticServer = started.server;
+  const hostName = `${os.hostname() || 'Windows PC'}`.slice(0, 60);
+  const appVersion = app.getVersion() || '1.0.0';
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -69,6 +72,7 @@ async function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: [`--asta-device=${hostName}`, `--asta-version=${appVersion}`],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true

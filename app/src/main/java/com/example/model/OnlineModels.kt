@@ -310,11 +310,13 @@ data class OnlineMatchRoom(
                 }
                 (normalizedScheme == "https" || normalizedScheme == "http") &&
                     (normalizedHost == INVITE_WEB_HOST || normalizedHost == "www.$INVITE_WEB_HOST") &&
-                    (path?.startsWith(INVITE_WEB_PATH) == true) -> {
-                    val trailingSegment = path.removePrefix(INVITE_WEB_PATH)
-                        .trim('/')
-                        .substringBefore('/')
-                        .takeIf { it.isNotBlank() }
+                    (path?.startsWith(INVITE_WEB_PATH) == true || path?.startsWith("/astachamma") == true) -> {
+                    val trailingSegment = if (path.startsWith(INVITE_WEB_PATH)) {
+                        path.removePrefix(INVITE_WEB_PATH)
+                            .trim('/')
+                            .substringBefore('/')
+                            .takeIf { it.isNotBlank() }
+                    } else null
                     candidateMatch = matchQueryParam?.trim()?.takeIf { it.isNotBlank() } ?: trailingSegment
                     candidateCode = codeQueryParam?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
                 }
@@ -379,6 +381,20 @@ data class VoiceAudioPacket(
     val seq: Long = 0L,
     val audioB64: String = "",
     val sampleRate: Int = 8000,
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    fun resolvedSeat(): PlayerId =
+        enumValues<PlayerId>().firstOrNull { it.name == senderSeat } ?: PlayerId.ONE
+}
+
+@Keep
+@IgnoreExtraProperties
+data class MatchChatMessage(
+    @DocumentId val id: String = "",
+    val senderUid: String = "",
+    val senderSeat: String = PlayerId.ONE.name,
+    val senderName: String = "",
+    val message: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 ) {
     fun resolvedSeat(): PlayerId =

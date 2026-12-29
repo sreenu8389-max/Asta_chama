@@ -871,6 +871,8 @@ private fun JiggyRootApp(
                                 onToggleMic = gameViewModel::toggleMicMuted,
                                 onToggleSpeaker = gameViewModel::toggleSpeakerMuted,
                                 onToggleLoudspeaker = gameViewModel::toggleLoudspeaker,
+                                onOpenChat = gameViewModel::setShowChatSheet,
+                                onSendChatMessage = gameViewModel::sendMatchChatMessage,
                                 onRateApp = onRateAppAction,
                                 onRespondTeammateBotOffer = gameViewModel::respondToTeammateBotOffer,
                                 onOpenHardLevelComingSoon = { gameViewModel.setShowHardLevelComingSoonDialog(true) },

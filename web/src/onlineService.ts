@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -82,6 +83,33 @@ export interface OnlineMatchDoc {
 export interface FriendDoc {
   friendUid: string;
   displayName: string;
+}
+
+export interface FriendRequestDoc {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  recipientUid: string;
+  recipientName: string;
+  matchId: string;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
+}
+
+export interface MatchChatMessage {
+  id: string;
+  senderUid: string;
+  senderSeat: PlayerId;
+  senderName: string;
+  message: string;
+  createdAtMs: number;
+}
+
+export interface ReactionEvent {
+  id: string;
+  senderUid: string;
+  senderSeat: PlayerId;
+  senderName: string;
+  emoji: string;
 }
 
 export interface AnnouncementDoc {
@@ -220,21 +248,53 @@ export function observeOpenAndMyMatches(
   cb: (rooms: OnlineMatchDoc[]) => void
 ): Unsubscribe {
   if (!db || !uid) return () => {};
-  const q = query(
+  let waitingRooms: OnlineMatchDoc[] = [];
+  let myRooms: OnlineMatchDoc[] = [];
+  const emitMerged = () => {
+    const byId = new Map<string, OnlineMatchDoc>();
+    for (const r of [...myRooms, ...waitingRooms]) {
+      if (r.status === 'WAITING' || r.status === 'ACTIVE') {
+        byId.set(r.id, r);
+      }
+    }
+    cb(Array.from(byId.values()));
+  };
+  const qWaiting = query(
     collection(db, 'matches'),
-    where('status', 'in', ['WAITING', 'ACTIVE']),
-    limit(30)
+    where('status', '==', 'WAITING'),
+    limit(20)
   );
-  return onSnapshot(
-    q,
+  const qMine = query(
+    collection(db, 'matches'),
+    where('memberUids', 'array-contains', uid),
+    limit(20)
+  );
+  const unsubWaiting = onSnapshot(
+    qWaiting,
     (snap) => {
-      const rooms = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<OnlineMatchDoc, 'id'>) }))
-        .filter((r) => r.status === 'WAITING' || r.memberUids?.includes(uid));
-      cb(rooms);
+      waitingRooms = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OnlineMatchDoc, 'id'>) }));
+      emitMerged();
     },
-    () => cb([])
+    () => {
+      waitingRooms = [];
+      emitMerged();
+    }
   );
+  const unsubMine = onSnapshot(
+    qMine,
+    (snap) => {
+      myRooms = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OnlineMatchDoc, 'id'>) }));
+      emitMerged();
+    },
+    () => {
+      myRooms = [];
+      emitMerged();
+    }
+  );
+  return () => {
+    unsubWaiting();
+    unsubMine();
+  };
 }
 
 export function observeMatch(
@@ -312,7 +372,12 @@ export async function joinRoomByCode(
 ): Promise<string> {
   if (!db) throw new Error('Firebase is not connected.');
   const cleanCode = code.trim().toUpperCase();
-  const q = query(collection(db, 'matches'), where('inviteCode', '==', cleanCode), limit(1));
+  const q = query(
+    collection(db, 'matches'),
+    where('status', '==', 'WAITING'),
+    where('inviteCode', '==', cleanCode),
+    limit(1)
+  );
   const snap = await getDocs(q);
   if (snap.empty) throw new Error(`No open room found for code ${cleanCode}.`);
   const roomDoc = snap.docs[0];
@@ -371,8 +436,246 @@ export async function sendReaction(
   await addDoc(collection(db, 'matches', matchId, 'reactions'), {
     senderUid,
     senderSeat,
-    senderName: senderName.slice(0, 30),
+    senderName: senderName.slice(0, 30) || 'Player',
     emoji: emoji.slice(0, 16),
     createdAt: serverTimestamp()
   });
 }
+
+export function observeReactions(
+  matchId: string,
+  onReaction: (event: ReactionEvent) => void
+): Unsubscribe {
+  if (!db || !matchId) return () => {};
+  let initialLoad = true;
+  const q = query(
+    collection(db, 'matches', matchId, 'reactions'),
+    orderBy('createdAt', 'desc'),
+    limit(5)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (initialLoad) {
+        initialLoad = false;
+        return;
+      }
+      for (const change of snap.docChanges()) {
+        if (change.type === 'added') {
+          const d = change.doc.data();
+          onReaction({
+            id: change.doc.id,
+            senderUid: String(d.senderUid || ''),
+            senderSeat: (['ONE', 'TWO', 'THREE', 'FOUR'].includes(d.senderSeat) ? d.senderSeat : 'ONE') as PlayerId,
+            senderName: String(d.senderName || 'Player'),
+            emoji: String(d.emoji || '👏')
+          });
+        }
+      }
+    },
+    () => {
+      // Non-fatal
+    }
+  );
+}
+
+export function observeChatMessages(
+  matchId: string,
+  cb: (messages: MatchChatMessage[]) => void
+): Unsubscribe {
+  if (!db || !matchId) return () => {};
+  const q = query(
+    collection(db, 'matches', matchId, 'chatMessages'),
+    orderBy('createdAt', 'asc'),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(
+        snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as { toMillis?: () => number } | undefined;
+          return {
+            id: d.id,
+            senderUid: String(data.senderUid || ''),
+            senderSeat: (['ONE', 'TWO', 'THREE', 'FOUR'].includes(data.senderSeat) ? data.senderSeat : 'ONE') as PlayerId,
+            senderName: String(data.senderName || 'Player'),
+            message: String(data.message || ''),
+            createdAtMs: typeof ts?.toMillis === 'function' ? ts.toMillis() : 0
+          };
+        })
+      );
+    },
+    () => cb([])
+  );
+}
+
+export async function sendChatMessage(
+  matchId: string,
+  senderUid: string,
+  senderSeat: PlayerId,
+  senderName: string,
+  message: string
+): Promise<void> {
+  if (!db || !matchId) throw new Error('Online match not connected.');
+  const clean = message.trim().slice(0, 200);
+  if (!clean) return;
+  await addDoc(collection(db, 'matches', matchId, 'chatMessages'), {
+    senderUid,
+    senderSeat,
+    senderName: senderName.trim().slice(0, 30) || 'Player',
+    message: clean,
+    createdAt: serverTimestamp()
+  });
+}
+
+export async function startMatchEarly(
+  matchId: string,
+  seatNames: Record<string, string>
+): Promise<void> {
+  if (!db || !matchId) return;
+  const firstPlayer = seatNames.ONE || 'Player 1';
+  await updateDoc(doc(db, 'matches', matchId), {
+    status: 'ACTIVE',
+    statusMessage: `Match started! ${firstPlayer}'s turn.`.slice(0, 200),
+    updatedAt: serverTimestamp()
+  });
+}
+
+export async function leaveWaitingRoom(
+  matchId: string,
+  uid: string
+): Promise<void> {
+  if (!db || !matchId || !uid) return;
+  const ref = doc(db, 'matches', matchId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const data = snap.data() as Omit<OnlineMatchDoc, 'id'>;
+  if (data.status !== 'WAITING' || data.hostUid === uid) return;
+  const nextMembers = (data.memberUids || []).filter((m) => m !== uid);
+  const nextSeatUids: Record<string, string> = {};
+  const nextSeatNames: Record<string, string> = {};
+  for (const [seat, sUid] of Object.entries(data.seatUids || {})) {
+    if (sUid !== uid) {
+      nextSeatUids[seat] = sUid;
+      if (data.seatNames?.[seat]) nextSeatNames[seat] = data.seatNames[seat];
+    }
+  }
+  await updateDoc(ref, {
+    memberUids: nextMembers,
+    seatUids: nextSeatUids,
+    seatNames: nextSeatNames,
+    statusMessage: `Waiting for players — Share code ${data.inviteCode}`.slice(0, 200),
+    updatedAt: serverTimestamp()
+  });
+}
+
+export function observeIncomingFriendRequests(
+  uid: string,
+  cb: (rows: FriendRequestDoc[]) => void
+): Unsubscribe {
+  if (!db || !uid) return () => {};
+  const q = query(
+    collection(db, 'friendRequests'),
+    where('recipientUid', '==', uid),
+    where('status', '==', 'PENDING'),
+    limit(20)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<FriendRequestDoc, 'id'>)
+        }))
+      );
+    },
+    () => cb([])
+  );
+}
+
+export function observeOutgoingFriendRequests(
+  uid: string,
+  cb: (recipientUids: Set<string>) => void
+): Unsubscribe {
+  if (!db || !uid) return () => {};
+  const q = query(
+    collection(db, 'friendRequests'),
+    where('senderUid', '==', uid),
+    where('status', '==', 'PENDING'),
+    limit(30)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(new Set(snap.docs.map((d) => String(d.data().recipientUid || '')).filter(Boolean)));
+    },
+    () => cb(new Set())
+  );
+}
+
+export async function sendFriendRequest(params: {
+  senderUid: string;
+  senderName: string;
+  recipientUid: string;
+  recipientName: string;
+  matchId: string;
+}): Promise<void> {
+  if (!db) throw new Error('Online service not available.');
+  if (!params.recipientUid || params.recipientUid === params.senderUid) return;
+  const pairId = `${params.matchId}_${params.senderUid}_${params.recipientUid}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+  await setDoc(doc(db, 'friendRequests', pairId), {
+    senderUid: params.senderUid,
+    senderName: params.senderName.trim().slice(0, 30) || 'Player',
+    recipientUid: params.recipientUid,
+    recipientName: params.recipientName.trim().slice(0, 30) || 'Player',
+    matchId: params.matchId,
+    status: 'PENDING',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+}
+
+export async function respondToFriendRequest(params: {
+  request: FriendRequestDoc;
+  accept: boolean;
+  myUid: string;
+  myName: string;
+}): Promise<void> {
+  if (!db) return;
+  await updateDoc(doc(db, 'friendRequests', params.request.id), {
+    status: params.accept ? 'ACCEPTED' : 'DECLINED',
+    updatedAt: serverTimestamp()
+  });
+  if (params.accept) {
+    await setDoc(doc(db, 'users', params.myUid, 'friends', params.request.senderUid), {
+      friendUid: params.request.senderUid,
+      displayName: params.request.senderName.trim().slice(0, 30) || 'Friend',
+      addedFromMatchId: params.request.matchId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  }
+}
+
+export async function recordOnlineMatchOutcome(
+  uid: string,
+  won: boolean,
+  capturesAdded: number
+): Promise<void> {
+  if (!db || !uid) return;
+  try {
+    await updateDoc(doc(db, 'playerProfiles', uid), {
+      gamesPlayed: increment(1),
+      ...(won ? { gamesWon: increment(1) } : {}),
+      ...(capturesAdded > 0 ? { totalCaptures: increment(capturesAdded) } : {}),
+      updatedAt: serverTimestamp(),
+      lastSeenAt: serverTimestamp()
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+

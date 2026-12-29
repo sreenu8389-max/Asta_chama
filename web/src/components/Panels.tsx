@@ -1,16 +1,14 @@
-import React, { useState } from 'react';
-import {
-  activeConfig,
-  clearCustomFirebaseConfig,
-  DEFAULT_DATABASE_ID,
-  saveCustomFirebaseConfig,
-  type FirebaseWebConfig
-} from '../firebase';
+import React from 'react';
 import {
   PLAYER_COLORS,
   type PlayerId
 } from '../game/hardEngine';
-import type { AnnouncementDoc, FriendDoc, OnlineProfile } from '../onlineService';
+import type {
+  AnnouncementDoc,
+  FriendDoc,
+  FriendRequestDoc,
+  OnlineProfile
+} from '../onlineService';
 
 export interface LocalProfileStats {
   displayName: string;
@@ -19,102 +17,42 @@ export interface LocalProfileStats {
   totalCaptures: number;
 }
 
-export function FirebaseConfigCard({ configured }: { configured: boolean }) {
-  const [open, setOpen] = useState(!configured);
-  const [apiKey, setApiKey] = useState(activeConfig?.apiKey || '');
-  const [authDomain, setAuthDomain] = useState(activeConfig?.authDomain || '');
-  const [projectId, setProjectId] = useState(activeConfig?.projectId || '');
-  const [storageBucket, setStorageBucket] = useState(activeConfig?.storageBucket || '');
-  const [messagingSenderId, setMessagingSenderId] = useState(activeConfig?.messagingSenderId || '');
-  const [appId, setAppId] = useState(activeConfig?.appId || '');
-  const [databaseId, setDatabaseId] = useState(activeConfig?.databaseId || DEFAULT_DATABASE_ID);
-  const [formErr, setFormErr] = useState<string | null>(null);
-
-  const hasStoredCustom = (() => {
-    try {
-      return Boolean(localStorage.getItem('asta_chamma_firebase_web_config'));
-    } catch {
-      return false;
-    }
-  })();
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!apiKey.trim() || !projectId.trim() || !appId.trim()) {
-      setFormErr('Please enter API Key, Project ID, and App ID from your Firebase Web App settings.');
-      return;
-    }
-    setFormErr(null);
-    const cfg: FirebaseWebConfig = {
-      apiKey: apiKey.trim(),
-      authDomain: authDomain.trim() || `${projectId.trim()}.firebaseapp.com`,
-      projectId: projectId.trim(),
-      storageBucket: storageBucket.trim() || `${projectId.trim()}.firebasestorage.app`,
-      messagingSenderId: messagingSenderId.trim(),
-      appId: appId.trim(),
-      databaseId: databaseId.trim() || DEFAULT_DATABASE_ID
-    };
-    saveCustomFirebaseConfig(cfg);
-  };
+/**
+ * Clean, player-friendly online connection status card.
+ * Never exposes raw API keys, Project IDs, App IDs, or developer setup forms to players.
+ */
+export function OnlineStatusBanner({
+  configured,
+  onPlayLocal
+}: {
+  configured: boolean;
+  onPlayLocal: () => void;
+}) {
+  if (configured) {
+    return (
+      <div className="status-pill-card status-pill-online">
+        <span className="presence-dot p-online" />
+        <span>Live cross-platform multiplayer is connected across Android, Web, and Windows PC.</span>
+      </div>
+    );
+  }
 
   return (
-    <div className="card">
+    <div className="card online-soon-card">
       <div className="card-header-row">
-        <h2>{configured ? 'Firebase Online Backend Connected' : 'Connect Firebase for Online Play'}</h2>
-        <button type="button" className="chip" onClick={() => setOpen((v) => !v)}>
-          {open ? 'Hide Config' : 'Edit Config'}
-        </button>
+        <h2>Online Multiplayer Unavailable in This Version</h2>
+        <span className="turn-pill">Local Play Ready</span>
       </div>
       <p className="muted-sm">
-        {configured
-          ? `Connected to project "${activeConfig?.projectId || ''}" (database: ${activeConfig?.databaseId || DEFAULT_DATABASE_ID}).`
-          : 'Online rooms, Google Sign-In, single-device login sync, friends, and global leaderboard use your Firebase Web App config. You can bake VITE_FIREBASE_* secrets in GitHub Actions, upload firebase-config.json beside index.html, or paste it here (saved locally in this browser).'}
+        Online rooms, friends, and global leaderboards aren&apos;t connected in this copy yet.
+        You can play complete <strong>Easy 5×5</strong>, <strong>Medium 5×5 Carved Wood</strong>, and{' '}
+        <strong>Hard 9×9 Gold &amp; Silver</strong> matches right now against friends on the same screen or the Fair Bot AI.
       </p>
-      {open && (
-        <form className="config-form" onSubmit={handleSave}>
-          <div className="form-grid">
-            <label>
-              <span>API Key *</span>
-              <input value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="AIza..." />
-            </label>
-            <label>
-              <span>Project ID *</span>
-              <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="my-firebase-project" />
-            </label>
-            <label>
-              <span>App ID *</span>
-              <input value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="1:123456:web:abc..." />
-            </label>
-            <label>
-              <span>Auth Domain</span>
-              <input value={authDomain} onChange={(e) => setAuthDomain(e.target.value)} placeholder="project.firebaseapp.com" />
-            </label>
-            <label>
-              <span>Storage Bucket</span>
-              <input value={storageBucket} onChange={(e) => setStorageBucket(e.target.value)} placeholder="project.firebasestorage.app" />
-            </label>
-            <label>
-              <span>Messaging Sender ID</span>
-              <input value={messagingSenderId} onChange={(e) => setMessagingSenderId(e.target.value)} placeholder="1234567890" />
-            </label>
-          </div>
-          <label className="full-field">
-            <span>Firestore Database ID</span>
-            <input value={databaseId} onChange={(e) => setDatabaseId(e.target.value)} />
-          </label>
-          {formErr && <p className="inline-error">{formErr}</p>}
-          <div className="row">
-            <button type="submit" className="btn btn-gold">
-              Save &amp; Connect Firebase
-            </button>
-            {hasStoredCustom && (
-              <button type="button" className="btn btn-outline" onClick={clearCustomFirebaseConfig}>
-                Clear Saved Config
-              </button>
-            )}
-          </div>
-        </form>
-      )}
+      <div className="row" style={{ marginTop: 12 }}>
+        <button type="button" className="btn btn-gold" onClick={onPlayLocal}>
+          Play Local or Vs Bot Now
+        </button>
+      </div>
     </div>
   );
 }
@@ -124,7 +62,7 @@ export function LeaderboardCard({ rows, configured }: { rows: OnlineProfile[]; c
     <div className="card">
       <h2>Global Leaderboard</h2>
       {!configured ? (
-        <p className="muted-sm">Connect Firebase to load live player rankings across Android, Web, and Windows PC.</p>
+        <p className="muted-sm">Live player rankings appear automatically once online play is enabled in this build.</p>
       ) : rows.length === 0 ? (
         <p className="muted-sm">No public leaderboard entries yet. Finish an online match to claim #1!</p>
       ) : (
@@ -147,12 +85,16 @@ export function LeaderboardCard({ rows, configured }: { rows: OnlineProfile[]; c
 
 export function FriendsAndAnnouncements({
   friends,
+  incomingRequests,
   announcements,
-  signedIn
+  signedIn,
+  onRespondRequest
 }: {
   friends: FriendDoc[];
+  incomingRequests: FriendRequestDoc[];
   announcements: AnnouncementDoc[];
   signedIn: boolean;
+  onRespondRequest: (req: FriendRequestDoc, accept: boolean) => void;
 }) {
   return (
     <div className="two-col-cards">
@@ -160,17 +102,53 @@ export function FriendsAndAnnouncements({
         <h2>Friends</h2>
         {!signedIn ? (
           <p className="muted-sm">Sign in with Google to sync your cross-platform friends list.</p>
-        ) : friends.length === 0 ? (
-          <p className="muted-sm">No friends added yet. Add friends from the Android app and they appear here automatically.</p>
         ) : (
-          <ul className="score-list">
-            {friends.map((f) => (
-              <li key={f.friendUid}>
-                <span className="avatar-sm">{(f.displayName || 'F').slice(0, 1).toUpperCase()}</span>
-                <span>{f.displayName || 'Friend'}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="stack-gap-sm">
+            {incomingRequests.length > 0 && (
+              <div className="requests-box">
+                <strong className="muted-xs">Incoming Requests</strong>
+                <ul className="score-list">
+                  {incomingRequests.map((req) => (
+                    <li key={req.id} className="active-row">
+                      <span className="avatar-sm">{(req.senderName || 'P').slice(0, 1).toUpperCase()}</span>
+                      <span>{req.senderName}</span>
+                      <div className="row-inline score-meta">
+                        <button
+                          type="button"
+                          className="btn btn-gold btn-sm"
+                          onClick={() => onRespondRequest(req, true)}
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => onRespondRequest(req, false)}
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {friends.length === 0 ? (
+              <p className="muted-sm">
+                No friends added yet. Tap the <strong>+ Add</strong> button next to any opponent during an active online match!
+              </p>
+            ) : (
+              <ul className="score-list">
+                {friends.map((f) => (
+                  <li key={f.friendUid}>
+                    <span className="avatar-sm">{(f.displayName || 'F').slice(0, 1).toUpperCase()}</span>
+                    <span>{f.displayName || 'Friend'}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </div>
 
@@ -180,7 +158,7 @@ export function FriendsAndAnnouncements({
           <div className="announcement-item">
             <strong>New Year &amp; Launch Offer: 1 Month Free PRO</strong>
             <p className="muted-sm">
-              Everyone enjoys full PRO access — including Gold &amp; Silver 9×9 Pedda Asta Chamma boards — free through January 31, 2027. No card required and no auto-renewal.
+              Everyone enjoys full PRO access — including Gold &amp; Silver 9×9 Pedda Asta Chamma boards, live voice chat, and match text chat — free through January 31, 2027. No card required and no auto-renewal.
             </p>
           </div>
         ) : (

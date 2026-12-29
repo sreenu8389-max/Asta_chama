@@ -49,11 +49,11 @@
                 <data
                     android:scheme="https"
                     android:host="123pdfworld.com"
-                    android:pathPrefix="/astachamma/join" />
+                    android:pathPrefix="/astachamma" />
                 <data
                     android:scheme="https"
                     android:host="www.123pdfworld.com"
-                    android:pathPrefix="/astachamma/join" />
+                    android:pathPrefix="/astachamma" />
             </intent-filter>
         </activity>
 

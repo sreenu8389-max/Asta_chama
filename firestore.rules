@@ -361,10 +361,42 @@ service cloud.firestore {
                          'abandonedSeats', 'botControlledSeats', 'createdAt', 'updatedAt'
                        ]);
 
+      function isValidMatchMutableFields(d) {
+        return d.status in ['WAITING', 'ACTIVE', 'FINISHED'] &&
+               d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= 4 &&
+               d.seatUids is map && d.seatUids.size() >= 1 && d.seatUids.size() <= 4 &&
+               d.seatNames is map && d.seatNames.size() >= 1 && d.seatNames.size() <= 4 &&
+               isValidDiceMode(d.diceMode) &&
+               d.bonusTurnOnSpecial is bool &&
+               isValidSeat(d.currentTurn) &&
+               d.turnPhase in ['ROLLING', 'MOVING'] &&
+               d.turnCounter is int && d.turnCounter >= 1 &&
+               d.pendingScores is list && d.pendingScores.size() <= 20 &&
+               d.selectedScoreIndex is int && d.selectedScoreIndex >= 0 &&
+               d.pendingCaptureBonusRolls is int && d.pendingCaptureBonusRolls >= 0 &&
+               d.turnHadBonusTrigger is bool &&
+               isValidResolvedTool(d.activeToolForTurn) &&
+               d.lastRollScore is int && d.lastRollScore >= 0 && d.lastRollScore <= 16 &&
+               isValidResolvedTool(d.lastRollTool) &&
+               d.lastRollFacesUp is list && (d.lastRollFacesUp.size() == 4 || d.lastRollFacesUp.size() == 8) &&
+               d.pieces is list && d.pieces.size() >= 8 && d.pieces.size() <= 32 &&
+               d.startedSeats is list && d.startedSeats.size() <= 4 &&
+               (!('innerUnlockedSeats' in d) || (d.innerUnlockedSeats is list && d.innerUnlockedSeats.size() <= 4)) &&
+               d.statsMap is map && d.statsMap.size() <= 4 &&
+               d.turnHistory is list && d.turnHistory.size() <= 50 &&
+               d.statusMessage is string && d.statusMessage.size() <= 200 &&
+               (!('seatHeartbeats' in d) || (d.seatHeartbeats is map && d.seatHeartbeats.size() <= 4)) &&
+               (!('disconnectedSeats' in d) || (d.disconnectedSeats is map && d.disconnectedSeats.size() <= 4)) &&
+               (!('abandonedSeats' in d) || (d.abandonedSeats is list && d.abandonedSeats.size() <= 4)) &&
+               (!('botControlledSeats' in d) || (d.botControlledSeats is map && d.botControlledSeats.size() <= 4)) &&
+               (!('winnerId' in d) || (d.winnerId is string && d.winnerId.size() <= 20)) &&
+               (!('winnerName' in d) || (d.winnerName is string && d.winnerName.size() <= 40)) &&
+               isValidTimestamp(d.updatedAt);
+      }
+
       function isValidMatchUpdate() {
         let inc = request.resource.data;
         let ex = resource.data;
-        let changed = inc.diff(ex).affectedKeys();
         return ex.status != 'FINISHED' &&
                inc.hostUid == ex.hostUid &&
                inc.createdAt == ex.createdAt &&
@@ -372,7 +404,20 @@ service cloud.firestore {
                inc.randomPublic == ex.randomPublic &&
                inc.matchMode == ex.matchMode &&
                (!('gameLevel' in ex) || inc.gameLevel == ex.gameLevel) &&
-               inc.maxPlayers == ex.maxPlayers && (
+               inc.maxPlayers == ex.maxPlayers &&
+               inc.team1Name == ex.team1Name &&
+               inc.team2Name == ex.team2Name &&
+               inc.keys().hasOnly([
+                 'hostUid', 'inviteCode', 'randomPublic', 'matchMode', 'gameLevel', 'maxPlayers',
+                 'diceMode', 'seatDiceModes', 'bonusTurnOnSpecial', 'status', 'memberUids', 'seatUids',
+                 'seatNames', 'team1Name', 'team2Name', 'currentTurn', 'turnPhase',
+                 'turnCounter', 'pendingScores', 'selectedScoreIndex', 'pendingCaptureBonusRolls',
+                 'turnHadBonusTrigger', 'activeToolForTurn', 'lastRollScore', 'lastRollTool',
+                 'lastRollFacesUp', 'pieces', 'startedSeats', 'innerUnlockedSeats', 'statsMap', 'turnHistory',
+                 'winnerId', 'winnerName', 'statusMessage', 'highlightCaptureMessage',
+                 'highlightInvalidTurnMessage', 'seatHeartbeats', 'disconnectedSeats',
+                 'abandonedSeats', 'botControlledSeats', 'createdAt', 'updatedAt'
+               ]) && (
                  // Action 1: Guest joins an open WAITING match
                  (
                    ex.status == 'WAITING' &&
@@ -381,26 +426,15 @@ service cloud.firestore {
                    inc.memberUids.size() == ex.memberUids.size() + 1 &&
                    inc.memberUids.size() <= ex.maxPlayers &&
                    inc.status in ['WAITING', 'ACTIVE'] &&
-                   changed.hasOnly([
-                     'memberUids', 'seatUids', 'seatNames', 'seatDiceModes', 'status',
-                     'currentTurn', 'pieces', 'statsMap', 'statusMessage', 'updatedAt'
-                   ])
+                   inc.turnCounter == ex.turnCounter &&
+                   !('winnerId' in inc)
                  ) ||
                  // Action 2: Match participant starts game or submits a turn/move/dice-tool/disconnect update
                  (
                    request.auth.uid in ex.memberUids &&
                    ex.status in ['WAITING', 'ACTIVE'] &&
                    inc.memberUids == ex.memberUids &&
-                   changed.hasOnly([
-                     'status', 'diceMode', 'seatDiceModes', 'seatNames', 'bonusTurnOnSpecial', 'currentTurn', 'turnPhase',
-                     'turnCounter', 'pendingScores', 'selectedScoreIndex',
-                     'pendingCaptureBonusRolls', 'turnHadBonusTrigger',
-                     'activeToolForTurn', 'lastRollScore', 'lastRollTool',
-                     'lastRollFacesUp', 'pieces', 'startedSeats', 'innerUnlockedSeats', 'statsMap',
-                     'turnHistory', 'winnerId', 'winnerName', 'statusMessage',
-                     'highlightCaptureMessage', 'highlightInvalidTurnMessage',
-                     'seatHeartbeats', 'disconnectedSeats', 'abandonedSeats', 'botControlledSeats', 'updatedAt'
-                   ])
+                   inc.seatUids == ex.seatUids
                  ) ||
                  // Action 3: Non-host participant leaves a WAITING room
                  (
@@ -410,13 +444,11 @@ service cloud.firestore {
                    !(request.auth.uid in inc.memberUids) &&
                    inc.memberUids.size() == ex.memberUids.size() - 1 &&
                    inc.status == 'WAITING' &&
-                   changed.hasOnly([
-                     'memberUids', 'seatUids', 'seatNames', 'seatDiceModes', 'status',
-                     'pieces', 'statsMap', 'statusMessage', 'updatedAt'
-                   ])
+                   inc.turnCounter == ex.turnCounter &&
+                   !('winnerId' in inc)
                  )
                ) &&
-               isValidOnlineMatch(inc);
+               isValidMatchMutableFields(inc);
       }
 
       allow update: if isSignedIn() &&
@@ -450,6 +482,28 @@ service cloud.firestore {
                          incoming().emoji is string &&
                          incoming().emoji.size() >= 1 &&
                          incoming().emoji.size() <= 16 &&
+                         isValidTimestamp(incoming().createdAt);
+
+        allow update, delete: if false;
+      }
+
+      match /chatMessages/{messageId} {
+        allow get, list: if isSignedIn() && isValidId(matchId) && isMatchMember(matchId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(matchId) &&
+                         isValidId(messageId) &&
+                         isMatchMember(matchId) &&
+                         incoming().keys().hasAll(['senderUid', 'senderSeat', 'senderName', 'message', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderUid', 'senderSeat', 'senderName', 'message', 'createdAt']) &&
+                         incoming().senderUid == request.auth.uid &&
+                         isValidSeat(incoming().senderSeat) &&
+                         incoming().senderName is string &&
+                         incoming().senderName.size() >= 1 &&
+                         incoming().senderName.size() <= 30 &&
+                         incoming().message is string &&
+                         incoming().message.size() >= 1 &&
+                         incoming().message.size() <= 200 &&
                          isValidTimestamp(incoming().createdAt);
 
         allow update, delete: if false;

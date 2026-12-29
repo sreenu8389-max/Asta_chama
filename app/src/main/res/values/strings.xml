@@ -115,7 +115,7 @@
     <!-- New Year Launch Offer: 1 Month Free PRO -->
     <string name="promo_new_year_badge">NEW YEAR OFFER • FREE PRO</string>
     <string name="promo_new_year_title">1 Month Free PRO for Everyone!</string>
-    <string name="promo_new_year_subtitle">Celebrate the launch &amp; New Year! All 3D coin packs, themed boards, Hard 9×9 Gold &amp; Silver, and ad-free play are FREE until Jan 31, 2027. No card required · Does not auto-renew.</string>
+    <string name="promo_new_year_subtitle">Celebrate the launch &amp; New Year! All 3D coin packs, themed boards, Hard 9×9 Gold &amp; Silver, Live Voice &amp; Text Chat, and ad-free play are FREE until Jan 31, 2027. No card required · Does not auto-renew.</string>
 
     <!-- Single Active Device Session -->
     <string name="session_takeover_title">Log Out Other Device?</string>
@@ -124,4 +124,15 @@
     <string name="session_takeover_cancel">Cancel &amp; Sign Out</string>
     <string name="session_forced_logout_title">Signed Out</string>
     <string name="session_forced_logout_ok">OK</string>
+
+    <!-- PRO Online Voice & Text Chat + In-Game Add Friend -->
+    <string name="online_chat_title">Match Chat</string>
+    <string name="online_chat_pro_badge">PRO</string>
+    <string name="online_chat_placeholder">Type a message…</string>
+    <string name="online_chat_send_cd">Send message</string>
+    <string name="online_chat_open_cd">Open match text chat</string>
+    <string name="online_chat_pro_locked_cd">PRO required for live voice and text chat</string>
+    <string name="online_chat_empty">Say hi or tap a quick message below!</string>
+    <string name="online_add_friend_cd">Send friend request to %1$s</string>
+    <string name="online_add_friend_sent">Sent</string>
 </resources>

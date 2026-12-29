@@ -171,8 +171,8 @@
         },
         "gameLevel": {
           "type": "string",
-          "enum": ["EASY", "MEDIUM"],
-          "description": "Difficulty level (EASY = classic Home start & 5 safe houses; MEDIUM = Ludo staging yard, 9 safe houses, capture gate, & draw rule)."
+          "enum": ["EASY", "MEDIUM", "HARD"],
+          "description": "Difficulty level (EASY = 5x5 classic; MEDIUM = 5x5 staging yard & capture gate; HARD = 9x9 Pedda Asta Chamma with 8 pawns & 8 shells/seeds)."
         },
         "maxPlayers": { "type": "integer" },
         "diceMode": {
@@ -306,7 +306,7 @@
         },
         "gameLevel": {
           "type": "string",
-          "enum": ["EASY", "MEDIUM"]
+          "enum": ["EASY", "MEDIUM", "HARD"]
         },
         "sourceMatchId": { "type": "string" },
         "status": {
@@ -383,6 +383,25 @@
         }
       },
       "required": ["senderUid", "senderSeat", "seq", "audioB64", "sampleRate", "createdAt"]
+    },
+    "MatchChatMessage": {
+      "title": "MatchChatMessage",
+      "description": "In-match real-time text chat message exchanged between PRO subscribers in an online match.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderSeat": {
+          "type": "string",
+          "enum": ["ONE", "TWO", "THREE", "FOUR"]
+        },
+        "senderName": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderUid", "senderSeat", "senderName", "message", "createdAt"]
     }
   },
   "firestore": {
@@ -405,6 +424,10 @@
     "/matches/{matchId}/reactions/{reactionId}": {
       "schema": { "$ref": "#/entities/MatchReaction" },
       "description": "Real-time emoji reactions inside an online match."
+    },
+    "/matches/{matchId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/MatchChatMessage" },
+      "description": "Real-time text chat messages exchanged inside an online match."
     },
     "/matches/{matchId}/voiceStates/{userId}": {
       "schema": { "$ref": "#/entities/VoiceParticipantState" },

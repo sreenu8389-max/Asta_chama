@@ -15,9 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +72,12 @@ fun PlayersMatchupHud(
     innerUnlockedPlayers: Set<PlayerId> = emptySet(),
     botPlayers: Set<PlayerId> = emptySet(),
     coinStyle: CoinStyle = CoinStyle.LACQUERED_CROWN,
+    isOnlineMatchActive: Boolean = false,
+    onlineSeatUids: Map<PlayerId, String> = emptyMap(),
+    localUserUid: String? = null,
+    existingFriendUids: Set<String> = emptySet(),
+    sentFriendRequestUids: Set<String> = emptySet(),
+    onSendFriendRequest: ((uid: String, name: String) -> Unit)? = null,
     onPieceClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -113,6 +123,13 @@ fun PlayersMatchupHud(
                     val isBotSeat = playerId in botPlayers
                     val hasUnlockedInner = (gameLevel != GameLevel.MEDIUM && gameLevel != GameLevel.HARD) ||
                         controlledOwner in innerUnlockedPlayers
+                    val seatUid = onlineSeatUids[playerId]
+                    val canAddFriend = isOnlineMatchActive &&
+                        !isBotSeat &&
+                        onSendFriendRequest != null &&
+                        !seatUid.isNullOrBlank() &&
+                        seatUid != localUserUid &&
+                        seatUid !in existingFriendUids
                     PlayerStatusCard(
                         playerId = playerId,
                         controlledOwner = controlledOwner,
@@ -126,6 +143,12 @@ fun PlayersMatchupHud(
                         isYou = localControlledSeat == playerId,
                         isBot = isBotSeat,
                         coinStyle = coinStyle,
+                        canAddFriend = canAddFriend,
+                        friendRequestSent = seatUid != null && seatUid in sentFriendRequestUids,
+                        addFriendUid = seatUid,
+                        onAddFriendClick = if (canAddFriend && seatUid != null && onSendFriendRequest != null) {
+                            { onSendFriendRequest(seatUid, stats.displayName) }
+                        } else null,
                         movableIds = if (currentTurn == playerId && !isBotSeat) movableIds else emptySet(),
                         selectedPieceIds = if (currentTurn == playerId) selectedPieceIds else emptySet(),
                         onPieceClick = onPieceClick,
@@ -191,6 +214,10 @@ private fun PlayerStatusCard(
     isYou: Boolean,
     isBot: Boolean = false,
     coinStyle: CoinStyle = CoinStyle.LACQUERED_CROWN,
+    canAddFriend: Boolean = false,
+    friendRequestSent: Boolean = false,
+    addFriendUid: String? = null,
+    onAddFriendClick: (() -> Unit)? = null,
     movableIds: Set<String>,
     selectedPieceIds: Set<String>,
     onPieceClick: (String) -> Unit,
@@ -247,6 +274,55 @@ private fun PlayerStatusCard(
                             tint = accentColor,
                             modifier = Modifier.size(12.dp)
                         )
+                    }
+                    if (canAddFriend && onAddFriendClick != null) {
+                        val badgeColor = if (friendRequestSent) CenterGoalGreen else MaterialTheme.colorScheme.primary
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(
+                                    enabled = !friendRequestSent,
+                                    role = Role.Button,
+                                    onClick = onAddFriendClick
+                                )
+                                .semantics {
+                                    contentDescription = if (friendRequestSent) {
+                                        "Friend request sent to ${stats.displayName}"
+                                    } else {
+                                        "Send friend request to ${stats.displayName}"
+                                    }
+                                }
+                                .testTag("hud_add_friend_${addFriendUid ?: playerId.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = badgeColor.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.65f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (friendRequestSent) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
+                                        contentDescription = null,
+                                        tint = badgeColor,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    if (!friendRequestSent) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            tint = badgeColor,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

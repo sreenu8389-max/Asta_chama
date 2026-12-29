@@ -512,7 +512,10 @@ class OnlineHubViewModel(
     }
 
     fun joinByInviteCode(code: String, preferredDiceMode: DiceMode = DiceMode.COWRIE_SHELLS) {
-        val playerName = _actionState.value.displayNameInput.trim().ifEmpty { "Player" }
+        val playerName = _actionState.value.displayNameInput.trim()
+            .ifEmpty { initialGoogleName?.trim().orEmpty() }
+            .ifEmpty { "Player" }
+            .take(30)
         viewModelScope.launch {
             _actionState.update { it.copy(isBusy = true, errorMessage = null, feedbackMessage = null) }
             val res = onlineRepository.joinMatchByInviteCode(code, playerName, preferredDiceMode)
@@ -532,7 +535,10 @@ class OnlineHubViewModel(
     }
 
     fun joinByMatchId(matchId: String, preferredDiceMode: DiceMode = DiceMode.COWRIE_SHELLS) {
-        val playerName = _actionState.value.displayNameInput.trim().ifEmpty { "Player" }
+        val playerName = _actionState.value.displayNameInput.trim()
+            .ifEmpty { initialGoogleName?.trim().orEmpty() }
+            .ifEmpty { "Player" }
+            .take(30)
         viewModelScope.launch {
             _actionState.update { it.copy(isBusy = true, errorMessage = null, feedbackMessage = null) }
             val res = onlineRepository.joinMatchById(matchId, playerName, preferredDiceMode)

@@ -17,8 +17,6 @@ export interface FirebaseWebConfig {
 export const DEFAULT_DATABASE_ID =
   'ai-studio-android-jiggy-aec52404-4d50-4a7d-9de9-1262076266b6';
 
-const CUSTOM_CONFIG_KEY = 'asta_chamma_firebase_web_config';
-
 function readEnvConfig(): FirebaseWebConfig | null {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY || '';
   const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID || '';
@@ -35,27 +33,7 @@ function readEnvConfig(): FirebaseWebConfig | null {
   };
 }
 
-function readStoredConfig(): FirebaseWebConfig | null {
-  try {
-    const raw = localStorage.getItem(CUSTOM_CONFIG_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<FirebaseWebConfig>;
-    if (!parsed.apiKey || !parsed.projectId || !parsed.appId) return null;
-    return {
-      apiKey: parsed.apiKey.trim(),
-      authDomain: (parsed.authDomain || `${parsed.projectId}.firebaseapp.com`).trim(),
-      projectId: parsed.projectId.trim(),
-      storageBucket: (parsed.storageBucket || `${parsed.projectId}.firebasestorage.app`).trim(),
-      messagingSenderId: (parsed.messagingSenderId || '').trim(),
-      appId: parsed.appId.trim(),
-      databaseId: (parsed.databaseId || DEFAULT_DATABASE_ID).trim()
-    };
-  } catch {
-    return null;
-  }
-}
-
-export let activeConfig: FirebaseWebConfig | null = readEnvConfig() || readStoredConfig();
+export let activeConfig: FirebaseWebConfig | null = readEnvConfig();
 export let isFirebaseConfigured = Boolean(activeConfig);
 export let databaseId = activeConfig?.databaseId || DEFAULT_DATABASE_ID;
 
@@ -85,7 +63,7 @@ if (activeConfig) {
 
 /**
  * Loads optional `./firebase-config.json` served alongside web/dist on 123pdfworld.com
- * so Firebase can be connected even when GitHub Secrets were not provided at build time.
+ * or bundled in the Windows Desktop app so online play connects automatically with zero prompts.
  */
 export async function tryLoadRuntimeFirebaseConfig(): Promise<boolean> {
   if (isFirebaseConfigured) return true;
@@ -107,16 +85,6 @@ export async function tryLoadRuntimeFirebaseConfig(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-export function saveCustomFirebaseConfig(cfg: FirebaseWebConfig): void {
-  localStorage.setItem(CUSTOM_CONFIG_KEY, JSON.stringify(cfg));
-  window.location.reload();
-}
-
-export function clearCustomFirebaseConfig(): void {
-  localStorage.removeItem(CUSTOM_CONFIG_KEY);
-  window.location.reload();
 }
 
 export const googleProvider = new GoogleAuthProvider();
