@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-windows-exe:
-    name: Build Windows Installer & Portable .exe
+    name: Build Windows Setup Installer (.exe)
     runs-on: windows-latest
     env:
       VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -53,12 +53,12 @@ jobs:
           npm install --no-audit --no-fund
           npm run dist:win
 
-      - name: Upload Windows .exe Artifacts
+      - name: Upload Windows .exe Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: asta-chamma-windows-exe
+          name: asta-chamma-windows-setup
           path: |
-            desktop/dist/*.exe
+            desktop/dist/Asta-Chamma-Setup-*.exe
           if-no-files-found: error
 
       - name: Publish .exe to GitHub Release (on v* tag)
@@ -67,4 +67,4 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            desktop/dist/*.exe
+            desktop/dist/Asta-Chamma-Setup-*.exe

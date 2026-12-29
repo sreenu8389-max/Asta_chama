@@ -15,9 +15,9 @@ This repository includes a **single shared monorepo** alongside the Android app 
 
 - `app/` — Android app (Kotlin / Jetpack Compose). Built by `.github/workflows/build.yml`.
 - `web/` — Vite + React + TypeScript Web client for `123pdfworld.com/astachamma`.
-- `desktop/` — Electron wrapper that serves `web/dist` over a loopback `http://127.0.0.1` server (so Google Sign-In works cleanly instead of breaking under `file://`) and packages both an installer and a portable `.exe`.
+- `desktop/` — Electron wrapper that serves `web/dist` over a loopback `http://127.0.0.1` server (so Google Sign-In works cleanly instead of breaking under `file://`) and packages a single Windows Setup installer (`Asta-Chamma-Setup-*.exe`).
 - `.github/workflows/web-deploy.yml` — Builds `web/dist`, uploads it as an artifact, and deploys to GitHub Pages.
-- `.github/workflows/windows-exe.yml` — Runs on `windows-latest`, builds the Windows installer & portable `.exe`, uploads artifacts, and attaches them to GitHub Releases on `v*` tags.
+- `.github/workflows/windows-exe.yml` — Runs on `windows-latest`, builds the single Windows Setup installer `.exe`, uploads it as an artifact, and attaches it to GitHub Releases on `v*` tags.
 
 ## 1. Firebase Connection (Automatic — Zero Setup Required!)
 
@@ -50,7 +50,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-- Or run **Actions → Build Windows Desktop (.exe)** manually and download `asta-chamma-windows-exe` from the workflow artifacts.
+- Or run **Actions → Build Windows Desktop (.exe)** manually and download `asta-chamma-windows-setup` (contains only `Asta-Chamma-Setup-1.0.0.exe`) from the workflow artifacts.
 - The Web app automatically links its **Download .exe** button to your repository's latest GitHub Release.
 
 ## 5. Cross-Platform Subscription Note
