@@ -19,6 +19,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.data.OnlineRepository
+import com.example.data.isQuotaExceededError
 import com.example.model.PlayerId
 import com.example.model.VoiceAudioPacket
 import kotlinx.coroutines.CancellationException
@@ -84,6 +85,8 @@ class OnlineVoiceChatManager(
     private var seqCounter: Long = 0L
     @Volatile
     private var suppressMicUntilMs: Long = 0L
+    @Volatile
+    private var lastSpeakingStatePushMs: Long = 0L
 
     fun bindSession(
         matchId: String,
@@ -382,8 +385,13 @@ class OnlineVoiceChatManager(
         }
     }
 
-    private fun pushVoiceState(isSpeaking: Boolean) {
+    private fun pushVoiceState(isSpeaking: Boolean, force: Boolean = true) {
         val mId = currentMatchId ?: return
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastSpeakingStatePushMs) < MIN_SPEAKING_STATE_PUSH_MS) {
+            return
+        }
+        lastSpeakingStatePushMs = now
         val seat = currentSeat
         val name = currentDisplayName
         val mMuted = micMuted
@@ -547,7 +555,7 @@ class OnlineVoiceChatManager(
                         if (speakerEchoGateActive) {
                             if (wasSpeaking) {
                                 wasSpeaking = false
-                                pushVoiceState(isSpeaking = false)
+                                pushVoiceState(isSpeaking = false, force = false)
                             }
                             continue
                         }
@@ -556,7 +564,7 @@ class OnlineVoiceChatManager(
                         val speakingNow = rms >= VOICE_RMS_THRESHOLD
                         if (speakingNow != wasSpeaking) {
                             wasSpeaking = speakingNow
-                            pushVoiceState(isSpeaking = speakingNow)
+                            pushVoiceState(isSpeaking = speakingNow, force = false)
                         }
                         if (speakingNow && isActive && !micMuted && currentMatchId == mId) {
                             val normalized8k = if (captureRate == WIDEBAND_SAMPLE_RATE) {
@@ -569,13 +577,18 @@ class OnlineVoiceChatManager(
                             }
                             val encoded = Base64.encodeToString(muLaw, Base64.NO_WRAP)
                             val nextSeq = ++seqCounter
-                            onlineRepository.sendVoicePacket(
+                            val sendRes = onlineRepository.sendVoicePacket(
                                 matchId = mId,
                                 senderSeat = currentSeat,
                                 seq = nextSeq,
                                 audioB64 = encoded,
                                 sampleRate = TARGET_SAMPLE_RATE
                             )
+                            if (sendRes.isFailure && isQuotaExceededError(sendRes.exceptionOrNull())) {
+                                micMuted = true
+                                onRecordingError?.invoke("Voice chat paused — online server daily limit reached")
+                                break
+                            }
                         }
                     }
                 } catch (ce: CancellationException) {
@@ -784,8 +797,9 @@ class OnlineVoiceChatManager(
         private const val TAG = "OnlineVoiceChat"
         const val TARGET_SAMPLE_RATE = 8000
         private const val WIDEBAND_SAMPLE_RATE = 16000
-        private const val CHUNK_DURATION_MS = 300
-        private const val VOICE_RMS_THRESHOLD = 480.0
+        private const val CHUNK_DURATION_MS = 650
+        private const val VOICE_RMS_THRESHOLD = 680.0
+        private const val MIN_SPEAKING_STATE_PUSH_MS = 2_500L
         private const val ECHO_TAIL_MS = 480L
         private const val LOUDSPEAKER_PLAYBACK_GAIN = 0.68f
         private const val EARPIECE_PLAYBACK_GAIN = 0.95f

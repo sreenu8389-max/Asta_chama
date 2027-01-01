@@ -1,9 +1,5 @@
 package com.example.ui.components
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -46,16 +42,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.PhoneInTalk
-import androidx.compose.material.icons.rounded.SpeakerPhone
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -325,37 +314,20 @@ private fun CompactVoicePillButton(
 
 @Composable
 fun OnlineVoiceChatBar(
-    isMicMuted: Boolean,
-    isSpeakerMuted: Boolean,
-    isLoudspeakerEnabled: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") isMicMuted: Boolean,
+    @Suppress("UNUSED_PARAMETER") isSpeakerMuted: Boolean,
+    @Suppress("UNUSED_PARAMETER") isLoudspeakerEnabled: Boolean = true,
     isPremiumSubscribed: Boolean = true,
     unreadChatCount: Int = 0,
-    voiceParticipants: List<VoiceParticipantState>,
-    matchMode: MatchMode,
-    onToggleMic: (hasRecordPermission: Boolean) -> Unit,
-    onToggleSpeaker: () -> Unit,
-    onToggleLoudspeaker: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") voiceParticipants: List<VoiceParticipantState>,
+    @Suppress("UNUSED_PARAMETER") matchMode: MatchMode,
+    @Suppress("UNUSED_PARAMETER") onToggleMic: (hasRecordPermission: Boolean) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onToggleSpeaker: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onToggleLoudspeaker: () -> Unit = {},
     onOpenChat: () -> Unit = {},
     onOpenPremium: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (isMicMuted && isPremiumSubscribed) {
-            onToggleMic(granted)
-        }
-    }
-
-    val infinite = rememberInfiniteTransition(label = "voice_pulse")
-    val speakPulse by infinite.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse),
-        label = "speak_scale"
-    )
-
     val proLockedCd = stringResource(R.string.online_chat_pro_locked_cd)
 
     Surface(
@@ -366,256 +338,82 @@ fun OnlineVoiceChatBar(
         } else null,
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isPremiumSubscribed) Icons.Rounded.GraphicEq else Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = when {
-                            !isPremiumSubscribed -> BurnishedGold
-                            isMicMuted -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> CenterGoalGreen
-                        },
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = when {
-                            !isPremiumSubscribed -> "Voice & Chat"
-                            isMicMuted -> "Voice"
-                            else -> "Live"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = when {
-                            !isPremiumSubscribed -> MaterialTheme.colorScheme.onSurface
-                            isMicMuted -> MaterialTheme.colorScheme.onSurface
-                            else -> CenterGoalGreen
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!isPremiumSubscribed) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = BurnishedGold.copy(alpha = 0.2f),
-                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f))
-                        ) {
-                            Text(
-                                text = stringResource(R.string.online_chat_pro_badge),
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = BurnishedGold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CompactVoicePillButton(
-                        onClick = {
-                            if (!isPremiumSubscribed) {
-                                onOpenPremium()
-                            } else if (isMicMuted) {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.RECORD_AUDIO
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    onToggleMic(true)
-                                } else {
-                                    try {
-                                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    } catch (_: Throwable) {
-                                        onToggleMic(false)
-                                    }
-                                }
-                            } else {
-                                onToggleMic(true)
-                            }
-                        },
-                        containerColor = when {
-                            !isPremiumSubscribed -> MaterialTheme.colorScheme.surface
-                            isMicMuted -> MaterialTheme.colorScheme.surface
-                            else -> CenterGoalGreen
-                        },
-                        contentColor = when {
-                            !isPremiumSubscribed -> BurnishedGold
-                            isMicMuted -> Color(0xFFC62828)
-                            else -> Color.White
-                        },
-                        contentDesc = when {
-                            !isPremiumSubscribed -> proLockedCd
-                            isMicMuted -> "Unmute microphone"
-                            else -> "Mute microphone"
-                        },
-                        testTagName = "voice_mic_toggle_button"
+                Icon(
+                    imageVector = if (isPremiumSubscribed) Icons.AutoMirrored.Rounded.Chat else Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = if (isPremiumSubscribed) MaterialTheme.colorScheme.primary else BurnishedGold,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.online_chat_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!isPremiumSubscribed) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = BurnishedGold.copy(alpha = 0.2f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f))
                     ) {
-                        Icon(
-                            imageVector = when {
-                                !isPremiumSubscribed -> Icons.Rounded.Lock
-                                isMicMuted -> Icons.Rounded.MicOff
-                                else -> Icons.Rounded.Mic
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp)
-                        )
                         Text(
-                            text = if (!isPremiumSubscribed) "Mic" else if (isMicMuted) "Muted" else "Mic",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-
-                    if (isPremiumSubscribed) {
-                        val speakerActive = isLoudspeakerEnabled && !isSpeakerMuted
-                        CompactVoicePillButton(
-                            onClick = onToggleLoudspeaker,
-                            containerColor = if (speakerActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
-                            contentColor = if (speakerActive) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            contentDesc = if (isLoudspeakerEnabled) {
-                                "Loudspeaker on, tap to switch to earpiece"
-                            } else {
-                                "Earpiece mode, tap to enable loudspeaker"
-                            },
-                            testTagName = "voice_loudspeaker_toggle_button"
-                        ) {
-                            Icon(
-                                imageVector = if (isLoudspeakerEnabled) Icons.Rounded.SpeakerPhone else Icons.Rounded.PhoneInTalk,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = if (isLoudspeakerEnabled) "Spk" else "Ear",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-
-                        CompactVoicePillButton(
-                            onClick = onToggleSpeaker,
-                            containerColor = if (isSpeakerMuted) Color(0xFFFFEBEE) else MaterialTheme.colorScheme.surface,
-                            contentColor = if (isSpeakerMuted) Color(0xFFC62828) else MaterialTheme.colorScheme.primary,
-                            contentDesc = if (isSpeakerMuted) "Unmute room audio" else "Mute room audio",
-                            testTagName = "voice_speaker_toggle_button"
-                        ) {
-                            Icon(
-                                imageVector = if (isSpeakerMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = if (isSpeakerMuted) "Off" else "Audio",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    CompactVoicePillButton(
-                        onClick = {
-                            if (isPremiumSubscribed) onOpenChat() else onOpenPremium()
-                        },
-                        containerColor = if (isPremiumSubscribed) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        contentColor = if (isPremiumSubscribed) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            BurnishedGold
-                        },
-                        contentDesc = if (isPremiumSubscribed) {
-                            stringResource(R.string.online_chat_open_cd)
-                        } else {
-                            proLockedCd
-                        },
-                        testTagName = "match_chat_open_button",
-                        badgeCount = if (isPremiumSubscribed) unreadChatCount else 0
-                    ) {
-                        Icon(
-                            imageVector = if (isPremiumSubscribed) Icons.AutoMirrored.Rounded.Chat else Icons.Rounded.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "Chat",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            text = stringResource(R.string.online_chat_pro_badge),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = BurnishedGold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
                 }
             }
 
-            if (isPremiumSubscribed && voiceParticipants.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    voiceParticipants.forEach { vp ->
-                        val seatColor = paletteForSeat(vp.resolvedSeat(), matchMode).main
-                        val speakingNow = vp.isSpeaking && !vp.isMicMuted
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                width = if (speakingNow) 1.5.dp else 1.dp,
-                                color = if (speakingNow) CenterGoalGreen else seatColor.copy(alpha = 0.4f)
-                            ),
-                            modifier = if (speakingNow) Modifier.scale(speakPulse) else Modifier
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (vp.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                                    contentDescription = null,
-                                    tint = if (vp.isMicMuted) MaterialTheme.colorScheme.onSurfaceVariant else CenterGoalGreen,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = vp.displayName,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (speakingNow) FontWeight.Bold else FontWeight.Medium,
-                                    color = seatColor,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
+            CompactVoicePillButton(
+                onClick = {
+                    if (isPremiumSubscribed) onOpenChat() else onOpenPremium()
+                },
+                containerColor = if (isPremiumSubscribed) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                contentColor = if (isPremiumSubscribed) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    BurnishedGold
+                },
+                contentDesc = if (isPremiumSubscribed) {
+                    stringResource(R.string.online_chat_open_cd)
+                } else {
+                    proLockedCd
+                },
+                testTagName = "match_chat_open_button",
+                badgeCount = if (isPremiumSubscribed) unreadChatCount else 0
+            ) {
+                Icon(
+                    imageVector = if (isPremiumSubscribed) Icons.AutoMirrored.Rounded.Chat else Icons.Rounded.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = "Messages",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
             }
         }
     }

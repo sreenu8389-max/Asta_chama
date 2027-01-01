@@ -417,12 +417,17 @@ private fun JiggyRootApp(
                     isAdFree = billingState.isPremiumActive
                 )
                 val localUiState by localViewModel.uiState.collectAsStateWithLifecycle()
-                val guestAnnouncements by remember(appContext) {
-                    runCatching {
-                        val dbId = appContext.getString(R.string.firestore_database_id)
-                        OnlineRepository(FirebaseFirestore.getInstance(dbId)).observeAnnouncements()
-                    }.getOrElse { kotlinx.coroutines.flow.flowOf(emptyList()) }
-                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                var guestAnnouncements by remember { mutableStateOf<List<com.example.notifications.AppAnnouncement>>(emptyList()) }
+                var guestAnnouncementsLoaded by remember { mutableStateOf(false) }
+                LaunchedEffect(showNotificationsDialog) {
+                    if (showNotificationsDialog && !guestAnnouncementsLoaded) {
+                        guestAnnouncementsLoaded = true
+                        guestAnnouncements = runCatching {
+                            val dbId = appContext.getString(R.string.firestore_database_id)
+                            OnlineRepository(FirebaseFirestore.getInstance(dbId)).fetchAnnouncementsOnce(10)
+                        }.getOrDefault(emptyList())
+                    }
+                }
                 val guestFeedItems = remember(guestAnnouncements, rememberedPrefs.readNotificationIds) {
                     buildNotificationFeed(
                         announcements = guestAnnouncements,
@@ -644,17 +649,62 @@ private fun JiggyRootApp(
 
                     val uiState by gameViewModel.uiState.collectAsStateWithLifecycle()
                     val actionState by hubViewModel.actionState.collectAsStateWithLifecycle()
-                    val myProfileState by hubViewModel.myProfile.collectAsStateWithLifecycle()
-                    val leaderboardState by hubViewModel.leaderboardRankings.collectAsStateWithLifecycle()
-                    val friendsState by hubViewModel.friends.collectAsStateWithLifecycle()
-                    val matchesState by hubViewModel.myMatches.collectAsStateWithLifecycle()
-                    val incomingInvitesState by hubViewModel.incomingInvites.collectAsStateWithLifecycle()
-                    val incomingFriendRequests by hubViewModel.incomingFriendRequests.collectAsStateWithLifecycle()
                     val announcements by hubViewModel.announcements.collectAsStateWithLifecycle()
+                    val isOnlineSurfaceActive = selectedTab == AppTab.ONLINE_PLAY ||
+                        actionState.activeRoomId != null ||
+                        pendingInviteLink != null
+                    val shouldLoadNotifications = isOnlineSurfaceActive || showNotificationsDialog
+
+                    LaunchedEffect(isOnlineSurfaceActive, showProfileDialog, showNotificationsDialog, hubViewModel) {
+                        if (isOnlineSurfaceActive || showProfileDialog || showNotificationsDialog) {
+                            hubViewModel.activateOnlineSession()
+                        }
+                    }
+
+                    LaunchedEffect(showNotificationsDialog, hubViewModel) {
+                        if (showNotificationsDialog) {
+                            hubViewModel.loadAnnouncementsIfNeeded()
+                        }
+                    }
+
+                    val friendsState by remember(hubViewModel, isOnlineSurfaceActive) {
+                        if (isOnlineSurfaceActive) {
+                            hubViewModel.friends
+                        } else {
+                            kotlinx.coroutines.flow.flowOf(OnlineStreamState.Success(emptyList()))
+                        }
+                    }.collectAsStateWithLifecycle(initialValue = OnlineStreamState.Loading)
+
+                    val matchesState by remember(hubViewModel, selectedTab) {
+                        if (selectedTab == AppTab.ONLINE_PLAY) {
+                            hubViewModel.myMatches
+                        } else {
+                            kotlinx.coroutines.flow.flowOf(OnlineStreamState.Success(emptyList()))
+                        }
+                    }.collectAsStateWithLifecycle(initialValue = OnlineStreamState.Loading)
+
+                    val incomingInvitesState by remember(hubViewModel, shouldLoadNotifications) {
+                        if (shouldLoadNotifications) {
+                            hubViewModel.incomingInvites
+                        } else {
+                            kotlinx.coroutines.flow.flowOf(OnlineStreamState.Success(emptyList()))
+                        }
+                    }.collectAsStateWithLifecycle(initialValue = OnlineStreamState.Success(emptyList()))
+
+                    val incomingFriendRequests by remember(hubViewModel, shouldLoadNotifications) {
+                        if (shouldLoadNotifications) {
+                            hubViewModel.incomingFriendRequests
+                        } else {
+                            kotlinx.coroutines.flow.flowOf(emptyList())
+                        }
+                    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
                     var pendingLeaveOnlineAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-                    LaunchedEffect(user.uid, hubViewModel) {
-                        hubViewModel.registerFcmToken(AppNotificationHelper.buildDeviceId(appContext))
+                    LaunchedEffect(user.uid, isOnlineSurfaceActive, showNotificationsDialog, hubViewModel) {
+                        if (isOnlineSurfaceActive || showNotificationsDialog) {
+                            hubViewModel.registerFcmToken(AppNotificationHelper.buildDeviceId(appContext))
+                        }
                     }
 
                     LaunchedEffect(billingState.isPremiumActive, billingState.activePlanId, hubViewModel) {
@@ -1027,8 +1077,10 @@ private fun JiggyRootApp(
                         )
                     }
 
-                    // 2. Menu -> Profile & Online Rankings Dialog
+                    // 2. Menu -> Profile & Online Rankings Dialog (only subscribe while dialog is open)
                     if (showProfileDialog) {
+                        val myProfileState by hubViewModel.myProfile.collectAsStateWithLifecycle()
+                        val leaderboardState by hubViewModel.leaderboardRankings.collectAsStateWithLifecycle()
                         ProfileAndRankingsDialog(
                             isSignedIn = true,
                             currentUserId = user.uid,

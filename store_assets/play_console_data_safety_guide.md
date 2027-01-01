@@ -17,7 +17,7 @@
 
 ## 2. Google Play Console — Data Safety Form Answers
 
-Fill out **Play Console → Policy → App content → Data safety** with the following exact selections matching your APK's SDKs (`Firebase Auth`, `Cloud Firestore`, `Google Play Billing`, `Google AdMob`, and optional `RECORD_AUDIO` live voice chat):
+Fill out **Play Console → Policy → App content → Data safety** with the following exact selections matching your APK's SDKs (`Firebase Auth`, `Cloud Firestore`, `Google Play Billing`, and `Google AdMob` — no microphone/`RECORD_AUDIO` permission is requested):
 
 ### Overview Questions
 - **Does your app collect or share any of the required user data types?** → **Yes**
@@ -34,7 +34,7 @@ Fill out **Play Console → Policy → App content → Data safety** with the fo
 | **Personal info** | **Email address** (Google Sign-In) | Yes | No | No | Optional (Online play only) | Account management |
 | **Personal info** | **User IDs** (Firebase Auth UID) | Yes | No | No | Optional (Online play only) | App functionality, Account management |
 | **Financial info** | **Purchase history** (Google Play subscription entitlement) | Yes | No | No | Optional (Subscribers only) | App functionality, Account management |
-| **Audio** | **Voice or sound recordings** (Live match voice chat) | Yes | No | **Yes** (processed ephemerally in active room) | Optional (User grants Mic permission) | App functionality |
+| **Messages** | **Other in-app messages** (Optional online match text chat) | Yes | No | No | Optional (Online play only) | App functionality |
 | **App activity** | **App interactions** (Online match stats, AdMob ad interactions) | Yes | Yes (AdMob) | No | Collected automatically / Online | App functionality, Advertising or marketing, Analytics |
 | **App info and performance** | **Crash logs / Diagnostics** (Google Play Services / AdMob) | Yes | Yes (AdMob) | No | Collected automatically | Analytics, Advertising or marketing, Fraud prevention & compliance |
 | **Device or other IDs** | **Device or other IDs** (Android Advertising ID `AD_ID` via AdMob) | Yes | Yes (AdMob) | No | Collected automatically (Free tier) | Advertising or marketing, Analytics, Fraud prevention & compliance |

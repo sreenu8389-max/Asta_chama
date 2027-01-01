@@ -223,8 +223,8 @@ fun PremiumSubscriptionDialog(
                     )
                     PremiumPerkRow(
                         icon = Icons.Filled.WorkspacePremium,
-                        title = "Live Voice Chat & In-Match Text Messages",
-                        detail = "Echo-cancelled live voice chat and instant text messages with opponents in online matches"
+                        title = "In-Match Text Messages",
+                        detail = "Send instant text messages and quick replies with opponents in online matches"
                     )
 
                     Spacer(modifier = Modifier.height(2.dp))

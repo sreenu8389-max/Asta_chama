@@ -85,12 +85,13 @@ fun PostLoginNamePopup(
     onUnlockEdit: () -> Unit,
     onContinue: () -> Unit
 ) {
+    val canDismiss = isNameConfirmed || !errorMessage.isNullOrBlank()
     Dialog(
         onDismissRequest = {
-            if (isNameConfirmed) onContinue()
+            if (canDismiss) onContinue()
         },
         properties = DialogProperties(
-            dismissOnBackPress = isNameConfirmed,
+            dismissOnBackPress = canDismiss,
             dismissOnClickOutside = false
         )
     ) {
@@ -195,6 +196,17 @@ fun PostLoginNamePopup(
                             Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Save & Lock Name", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (!errorMessage.isNullOrBlank()) {
+                        OutlinedButton(
+                            onClick = onContinue,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("popup_continue_offline_button")
+                        ) {
+                            Text("Continue Offline for Now", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 } else {
@@ -493,11 +505,38 @@ fun ProfileAndRankingsDialog(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
                     // 3. Rankings & Royal Recognitions (Lifetime / Year / Month / Week / Day)
-                    Text(
-                        text = "Online Rankings & Royal Honors",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    val myPeriodRankRow = (rankingsState as? OnlineStreamState.Success)
+                        ?.data?.currentUserRowByPeriod?.get(selectedPeriod)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Live Top 10 Rankings",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (myPeriodRankRow != null) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = if (myPeriodRankRow.rank > 0) {
+                                        "Your Rank: #${myPeriodRankRow.rank}"
+                                    } else {
+                                        "Your Rank: #10+"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
 
                     Row(
                         modifier = Modifier
@@ -563,7 +602,9 @@ fun ProfileAndRankingsDialog(
                             )
                         }
                         is OnlineStreamState.Success -> {
-                            val rows = rankingsState.data.rowsByPeriod[selectedPeriod].orEmpty().take(25)
+                            val rows = rankingsState.data.rowsByPeriod[selectedPeriod].orEmpty().take(10)
+                            val myRow = rankingsState.data.currentUserRowByPeriod[selectedPeriod]
+                            val currentUserInTopTen = rows.any { it.profile.userId == currentUserId }
                             if (rows.isEmpty()) {
                                 Text(
                                     text = "Complete an online match to claim the ${selectedPeriod.honorName}!",
@@ -578,6 +619,34 @@ fun ProfileAndRankingsDialog(
                                             row = row,
                                             period = selectedPeriod,
                                             isCurrentUser = row.profile.userId == currentUserId
+                                        )
+                                    }
+                                    if (!currentUserInTopTen && myRow != null) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.weight(1f),
+                                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                            )
+                                            Text(
+                                                text = "Your Rank",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            HorizontalDivider(
+                                                modifier = Modifier.weight(1f),
+                                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                            )
+                                        }
+                                        RankingRowCard(
+                                            row = myRow,
+                                            period = selectedPeriod,
+                                            isCurrentUser = true
                                         )
                                     }
                                 }
@@ -708,7 +777,7 @@ private fun RankingRowCard(
                     RecognitionEmblemCanvas(period = period, size = 20.dp)
                 } else {
                     Text(
-                        text = "#${row.rank}",
+                        text = if (row.rank > 0) "#${row.rank}" else "10+",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface

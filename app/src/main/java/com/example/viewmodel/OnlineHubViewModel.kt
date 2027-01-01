@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.OnlineRepository
 import com.example.data.PlayerPreferencesRepository
+import com.example.data.friendlyFirestoreErrorMessage
 import com.example.data.unwrapFirestoreError
 import com.example.model.DiceMode
 import com.example.model.FriendInviteStatus
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -86,6 +88,7 @@ data class OnlineActionUiState(
 data class RankingsSnapshot(
     val periodKeys: UtcPeriodKeys = UtcPeriodKeys.current(),
     val rowsByPeriod: Map<RankingPeriod, List<RankedPlayerRow>> = emptyMap(),
+    val currentUserRowByPeriod: Map<RankingPeriod, RankedPlayerRow> = emptyMap(),
     val honorsByUid: Map<String, List<RankingPeriod>> = emptyMap()
 )
 
@@ -105,9 +108,15 @@ class OnlineHubViewModel(
     private val sessionStartedAtMs = System.currentTimeMillis()
     private var deviceSessionId: String = ""
     private var sessionClaimed: Boolean = false
+    private var sessionBootstrapped: Boolean = false
+    private var listenersStarted: Boolean = false
+    private var sessionCheckInFlight: Boolean = false
+    private var announcementsLoaded: Boolean = false
     private var sessionObserverJob: Job? = null
     private var pendingPremiumActive: Boolean? = null
     private var pendingPremiumPlanId: String? = null
+    private var lastSyncedPremiumActive: Boolean? = null
+    private var lastSyncedPremiumPlanId: String? = null
     private val deviceDisplayName: String = run {
         val mfg = android.os.Build.MANUFACTURER.orEmpty().trim()
         val model = android.os.Build.MODEL.orEmpty().trim()
@@ -122,18 +131,27 @@ class OnlineHubViewModel(
         .map<PlayerProfile?, OnlineStreamState<PlayerProfile?>> { OnlineStreamState.Success(it) }
         .catch { error ->
             val root = unwrapFirestoreError(error)
-            emit(OnlineStreamState.Error(root.message ?: "Failed to load profile"))
+            emit(OnlineStreamState.Error(friendlyFirestoreErrorMessage(root, "Failed to load profile")))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), OnlineStreamState.Loading)
 
     val leaderboardRankings: StateFlow<OnlineStreamState<RankingsSnapshot>> =
-        onlineRepository.observeLeaderboardProfiles()
-            .map<List<PlayerProfile>, OnlineStreamState<RankingsSnapshot>> { profiles ->
-                OnlineStreamState.Success(buildRankingsSnapshot(profiles))
-            }
+        combine(
+            onlineRepository.observeLeaderboardProfiles(),
+            myProfile
+        ) { profiles, profileState ->
+            val currentProfile = (profileState as? OnlineStreamState.Success)?.data
+            OnlineStreamState.Success(
+                buildRankingsSnapshot(
+                    profiles = profiles,
+                    currentUserId = currentUserId,
+                    currentUserProfile = currentProfile
+                )
+            ) as OnlineStreamState<RankingsSnapshot>
+        }
             .catch { error ->
                 val root = unwrapFirestoreError(error)
-                emit(OnlineStreamState.Error(root.message ?: "Failed to load rankings"))
+                emit(OnlineStreamState.Error(friendlyFirestoreErrorMessage(root, "Failed to load rankings")))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), OnlineStreamState.Loading)
 
@@ -164,7 +182,7 @@ class OnlineHubViewModel(
             .map<List<FriendWithPresence>, OnlineStreamState<List<FriendWithPresence>>> { OnlineStreamState.Success(it) }
             .catch { error ->
                 val root = unwrapFirestoreError(error)
-                emit(OnlineStreamState.Error(root.message ?: "Failed to load friends"))
+                emit(OnlineStreamState.Error(friendlyFirestoreErrorMessage(root, "Failed to load friends")))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), OnlineStreamState.Loading)
 
@@ -173,7 +191,7 @@ class OnlineHubViewModel(
             .map<List<OnlineMatchRoom>, OnlineStreamState<List<OnlineMatchRoom>>> { OnlineStreamState.Success(it) }
             .catch { error ->
                 val root = unwrapFirestoreError(error)
-                emit(OnlineStreamState.Error(root.message ?: "Failed to load matches"))
+                emit(OnlineStreamState.Error(friendlyFirestoreErrorMessage(root, "Failed to load matches")))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), OnlineStreamState.Loading)
 
@@ -182,7 +200,7 @@ class OnlineHubViewModel(
             .map<List<FriendMatchInvite>, OnlineStreamState<List<FriendMatchInvite>>> { OnlineStreamState.Success(it) }
             .catch { error ->
                 val root = unwrapFirestoreError(error)
-                emit(OnlineStreamState.Error(root.message ?: "Failed to load invites"))
+                emit(OnlineStreamState.Error(friendlyFirestoreErrorMessage(root, "Failed to load invites")))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), OnlineStreamState.Loading)
 
@@ -191,45 +209,91 @@ class OnlineHubViewModel(
             .catch { emit(emptyList()) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val announcements: StateFlow<List<AppAnnouncement>> =
-        onlineRepository.observeAnnouncements()
-            .catch { emit(emptyList()) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    private val _announcements = MutableStateFlow<List<AppAnnouncement>>(emptyList())
+    val announcements: StateFlow<List<AppAnnouncement>> = _announcements.asStateFlow()
 
     init {
-        // 1. Check single-active-device session before bootstrapping profile & presence
+        // Hydrate cached display name locally without hitting Firestore until Online features are opened
         viewModelScope.launch {
-            deviceSessionId = prefsRepository.getOrCreateDeviceSessionId()
-            val existingRes = onlineRepository.getActiveSession(currentUserId)
-            val existing = existingRes.getOrNull()
-            if (existing != null &&
-                existing.activeSessionId.isNotBlank() &&
-                existing.activeSessionId != deviceSessionId
-            ) {
-                val otherDevice = existing.deviceName.ifBlank { "Another device" }
-                val otherPlatform = when (existing.platform.uppercase()) {
-                    "WEB" -> "Web Browser"
-                    "WINDOWS" -> "Windows PC"
-                    else -> "Android"
+            val prefs = prefsRepository.preferencesFlow.first()
+            val cachedName = prefs.onlineDisplayName.ifBlank {
+                initialGoogleName?.trim()?.takeIf { it.isNotBlank() }
+                    ?: prefs.playerNames.values.firstOrNull()
+                    ?: "Asta Chamma Player"
+            }.take(30)
+            _actionState.update {
+                it.copy(
+                    displayNameInput = it.displayNameInput.ifBlank { cachedName },
+                    isNameConfirmed = it.isNameConfirmed || prefs.onlineNameConfirmed,
+                    isNameFieldLocked = it.isNameFieldLocked || prefs.onlineNameConfirmed
+                )
+            }
+        }
+    }
+
+    fun loadAnnouncementsIfNeeded() {
+        if (announcementsLoaded) return
+        announcementsLoaded = true
+        viewModelScope.launch {
+            _announcements.value = onlineRepository.fetchAnnouncementsOnce(10)
+        }
+    }
+
+    fun activateOnlineSession() {
+        // 1. Check single-active-device session before bootstrapping profile & presence
+        if (!sessionBootstrapped && !sessionCheckInFlight) {
+            sessionCheckInFlight = true
+            viewModelScope.launch {
+                try {
+                    deviceSessionId = prefsRepository.getOrCreateDeviceSessionId()
+                    val existingRes = onlineRepository.getActiveSession(currentUserId)
+                    val existing = existingRes.getOrNull()
+                    if (existing != null &&
+                        existing.activeSessionId.isNotBlank() &&
+                        existing.activeSessionId != deviceSessionId
+                    ) {
+                        sessionBootstrapped = true
+                        val otherDevice = existing.deviceName.ifBlank { "Another device" }
+                        val otherPlatform = when (existing.platform.uppercase()) {
+                            "WEB" -> "Web Browser"
+                            "WINDOWS" -> "Windows PC"
+                            else -> "Android"
+                        }
+                        _actionState.update {
+                            it.copy(
+                                pendingSessionTakeover = PendingSessionTakeover(
+                                    deviceName = otherDevice,
+                                    platform = otherPlatform
+                                )
+                            )
+                        }
+                    } else if (existingRes.isFailure) {
+                        _actionState.update {
+                            it.copy(
+                                errorMessage = friendlyFirestoreErrorMessage(
+                                    existingRes.exceptionOrNull(),
+                                    "Could not connect to online server"
+                                )
+                            )
+                        }
+                    } else {
+                        sessionBootstrapped = true
+                        claimSessionAndBootstrap()
+                    }
+                } finally {
+                    sessionCheckInFlight = false
                 }
-                _actionState.update {
-                    it.copy(
-                        pendingSessionTakeover = PendingSessionTakeover(
-                            deviceName = otherDevice,
-                            platform = otherPlatform
-                        )
-                    )
-                }
-            } else {
-                claimSessionAndBootstrap()
             }
         }
 
-        // 2. Observe incoming Replay / Match invites for 10s covering popup
+        if (listenersStarted) return
+        listenersStarted = true
+
+        // 2. Observe incoming Replay / Match invites (only while online session is active)
         viewModelScope.launch {
-            onlineRepository.observeIncomingFriendInvites(currentUserId)
-                .catch { /* surfaced via incomingInvites stream */ }
-                .collect { invites ->
+            incomingInvites
+                .collect { state ->
+                    val invites = (state as? OnlineStreamState.Success)?.data ?: return@collect
                     val now = System.currentTimeMillis()
                     val fresh = invites.firstOrNull { inv ->
                         inv.id.isNotBlank() &&
@@ -300,10 +364,9 @@ class OnlineHubViewModel(
                 }
         }
 
-        // 4. Observe incoming Friend Requests for 10s covering popup
+        // 4. Observe incoming Friend Requests (reuses shared StateFlow — no duplicate listener!)
         viewModelScope.launch {
-            onlineRepository.observeIncomingFriendRequests(currentUserId)
-                .catch { /* non-fatal */ }
+            incomingFriendRequests
                 .collect { requests ->
                     val now = System.currentTimeMillis()
                     val fresh = requests.firstOrNull { req ->
@@ -404,6 +467,9 @@ class OnlineHubViewModel(
             _actionState.update { it.copy(isBusy = true, errorMessage = null, feedbackMessage = null) }
             prefsRepository.saveOnlineDisplayName(clean)
             val res = onlineRepository.saveConfirmedDisplayName(clean, _actionState.value.activeRoomId)
+            if (res.isSuccess) {
+                prefsRepository.saveOnlineDisplayName(clean, confirmed = true)
+            }
             _actionState.update {
                 if (res.isSuccess) {
                     it.copy(
@@ -415,14 +481,18 @@ class OnlineHubViewModel(
                         feedbackMessage = "Profile name saved as \"$clean\""
                     )
                 } else {
-                    it.copy(isBusy = false, errorMessage = res.exceptionOrNull()?.localizedMessage ?: "Could not save name")
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = friendlyFirestoreErrorMessage(res.exceptionOrNull(), "Could not save name")
+                    )
                 }
             }
         }
     }
 
     fun dismissPostLoginNamePopup() {
-        if (_actionState.value.isNameConfirmed) {
+        val st = _actionState.value
+        if (st.isNameConfirmed || !st.errorMessage.isNullOrBlank()) {
             _actionState.update { it.copy(showPostLoginNamePopup = false) }
         }
     }
@@ -462,7 +532,7 @@ class OnlineHubViewModel(
                 },
                 onFailure = { err ->
                     _actionState.update {
-                        it.copy(isBusy = false, errorMessage = err.localizedMessage ?: "Matchmaking failed")
+                        it.copy(isBusy = false, errorMessage = friendlyFirestoreErrorMessage(err, "Matchmaking failed"))
                     }
                 }
             )
@@ -500,7 +570,7 @@ class OnlineHubViewModel(
                 },
                 onFailure = { err ->
                     _actionState.update {
-                        it.copy(isBusy = false, errorMessage = err.localizedMessage ?: "Could not create room")
+                        it.copy(isBusy = false, errorMessage = friendlyFirestoreErrorMessage(err, "Could not create room"))
                     }
                 }
             )
@@ -527,7 +597,7 @@ class OnlineHubViewModel(
                 },
                 onFailure = { err ->
                     _actionState.update {
-                        it.copy(isBusy = false, errorMessage = err.localizedMessage ?: "Could not join code")
+                        it.copy(isBusy = false, errorMessage = friendlyFirestoreErrorMessage(err, "Could not join code"))
                     }
                 }
             )
@@ -550,7 +620,7 @@ class OnlineHubViewModel(
                 },
                 onFailure = { err ->
                     _actionState.update {
-                        it.copy(isBusy = false, errorMessage = err.localizedMessage ?: "Could not open invite link")
+                        it.copy(isBusy = false, errorMessage = friendlyFirestoreErrorMessage(err, "Could not open invite link"))
                     }
                 }
             )
@@ -613,7 +683,7 @@ class OnlineHubViewModel(
                 },
                 onFailure = { err ->
                     _actionState.update {
-                        it.copy(isBusy = false, errorMessage = err.localizedMessage ?: "Could not send replay request")
+                        it.copy(isBusy = false, errorMessage = friendlyFirestoreErrorMessage(err, "Could not send replay request"))
                     }
                 }
             )
@@ -719,7 +789,7 @@ class OnlineHubViewModel(
                 },
                 onFailure = { err ->
                     _actionState.update {
-                        it.copy(isBusy = false, errorMessage = err.localizedMessage ?: "Could not send friend request")
+                        it.copy(isBusy = false, errorMessage = friendlyFirestoreErrorMessage(err, "Could not send friend request"))
                     }
                 }
             )
@@ -795,7 +865,7 @@ class OnlineHubViewModel(
             val res = onlineRepository.startMatchEarlyIfHost(matchId)
             if (res.isFailure) {
                 _actionState.update {
-                    it.copy(errorMessage = res.exceptionOrNull()?.localizedMessage ?: "Need at least 2 players")
+                    it.copy(errorMessage = friendlyFirestoreErrorMessage(res.exceptionOrNull(), "Need at least 2 players"))
                 }
             }
         }
@@ -841,13 +911,18 @@ class OnlineHubViewModel(
         pendingPremiumActive = isPremium
         pendingPremiumPlanId = planId
         if (!sessionClaimed || deviceSessionId.isBlank()) return
+        if (lastSyncedPremiumActive == isPremium && lastSyncedPremiumPlanId == planId) return
         viewModelScope.launch {
-            onlineRepository.syncPremiumMirror(
+            val res = onlineRepository.syncPremiumMirror(
                 uid = currentUserId,
                 sessionId = deviceSessionId,
                 premiumActive = isPremium,
                 premiumPlanId = planId
             )
+            if (res.isSuccess) {
+                lastSyncedPremiumActive = isPremium
+                lastSyncedPremiumPlanId = planId
+            }
         }
     }
 
@@ -865,6 +940,8 @@ class OnlineHubViewModel(
         )
         if (claimRes.isSuccess) {
             sessionClaimed = true
+            lastSyncedPremiumActive = pendingPremiumActive
+            lastSyncedPremiumPlanId = pendingPremiumPlanId
             startActiveSessionObserver()
         }
 
@@ -882,10 +959,26 @@ class OnlineHubViewModel(
             currentMatchId = null,
             preserveExistingName = true
         )
+        if (ensureRes.isFailure) {
+            // Never trap the player in the PostLoginNamePopup when Firestore is unavailable or quota-limited.
+            _actionState.update {
+                it.copy(
+                    displayNameInput = fallbackName,
+                    isNameConfirmed = prefs.onlineNameConfirmed,
+                    isNameFieldLocked = prefs.onlineNameConfirmed,
+                    showPostLoginNamePopup = false,
+                    errorMessage = friendlyFirestoreErrorMessage(
+                        ensureRes.exceptionOrNull(),
+                        "Could not connect to online server"
+                    )
+                )
+            }
+            return
+        }
         val profile = ensureRes.getOrNull()
         val resolvedName = profile?.displayName?.takeIf { it.isNotBlank() } ?: fallbackName
-        val alreadyConfirmed = profile?.hasConfirmedName == true
-        prefsRepository.saveOnlineDisplayName(resolvedName)
+        val alreadyConfirmed = (profile?.hasConfirmedName == true) || prefs.onlineNameConfirmed
+        prefsRepository.saveOnlineDisplayName(resolvedName, confirmed = alreadyConfirmed)
         _actionState.update {
             it.copy(
                 displayNameInput = resolvedName,
@@ -927,15 +1020,23 @@ class OnlineHubViewModel(
             onlineRepository.clearActiveSessionIfMatches(currentUserId, deviceSessionId)
             sessionClaimed = false
         }
-        onlineRepository.updatePresence(OnlineStatus.OFFLINE, null)
+        if (sessionBootstrapped) {
+            onlineRepository.updatePresence(OnlineStatus.OFFLINE, null)
+        }
     }
 
     fun registerFcmToken(deviceId: String) {
         try {
             FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-                if (token.isNullOrBlank()) return@addOnSuccessListener
+                val clean = token?.trim().orEmpty()
+                if (clean.length < 10) return@addOnSuccessListener
                 viewModelScope.launch {
-                    onlineRepository.saveFcmToken(deviceId, token)
+                    val lastSaved = prefsRepository.preferencesFlow.first().lastFcmToken
+                    if (lastSaved == clean) return@launch
+                    val res = onlineRepository.saveFcmToken(deviceId, clean)
+                    if (res.isSuccess) {
+                        prefsRepository.saveLastFcmToken(clean)
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -944,7 +1045,13 @@ class OnlineHubViewModel(
     }
 
     companion object {
-        fun buildRankingsSnapshot(profiles: List<PlayerProfile>): RankingsSnapshot {
+        const val TOP_LEADERBOARD_LIMIT = 10
+
+        fun buildRankingsSnapshot(
+            profiles: List<PlayerProfile>,
+            currentUserId: String = "",
+            currentUserProfile: PlayerProfile? = null
+        ): RankingsSnapshot {
             val keys = UtcPeriodKeys.current()
             val honorsByUid = mutableMapOf<String, MutableList<RankingPeriod>>()
 
@@ -966,9 +1073,10 @@ class OnlineHubViewModel(
                 }
             }
 
+            // Keep strictly Top 10 players per category
             val rowsByPeriod = RankingPeriod.entries.associateWith { period ->
                 val ordered = sortedByPeriod[period].orEmpty()
-                ordered.mapIndexed { idx, prof ->
+                ordered.take(TOP_LEADERBOARD_LIMIT).mapIndexed { idx, prof ->
                     RankedPlayerRow(
                         rank = idx + 1,
                         profile = prof,
@@ -978,9 +1086,40 @@ class OnlineHubViewModel(
                 }
             }
 
+            // Track the signed-in player's rank per category (exact rank if present, else rank=0 -> "10+")
+            val currentUserRowByPeriod = if (currentUserId.isNotBlank()) {
+                RankingPeriod.entries.mapNotNull { period ->
+                    val ordered = sortedByPeriod[period].orEmpty()
+                    val existingIdx = ordered.indexOfFirst { it.userId == currentUserId }
+                    when {
+                        existingIdx >= 0 -> {
+                            val prof = ordered[existingIdx]
+                            period to RankedPlayerRow(
+                                rank = existingIdx + 1,
+                                profile = prof,
+                                periodWins = prof.winsForPeriod(period, keys),
+                                earnedHonors = honorsByUid[prof.userId].orEmpty()
+                            )
+                        }
+                        currentUserProfile != null -> {
+                            period to RankedPlayerRow(
+                                rank = 0,
+                                profile = currentUserProfile,
+                                periodWins = currentUserProfile.winsForPeriod(period, keys),
+                                earnedHonors = honorsByUid[currentUserId].orEmpty()
+                            )
+                        }
+                        else -> null
+                    }
+                }.toMap()
+            } else {
+                emptyMap()
+            }
+
             return RankingsSnapshot(
                 periodKeys = keys,
                 rowsByPeriod = rowsByPeriod,
+                currentUserRowByPeriod = currentUserRowByPeriod,
                 honorsByUid = honorsByUid
             )
         }

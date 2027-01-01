@@ -64,7 +64,7 @@ object HowToPlayContent {
                 body = "• Play solo with 2, 3, or 4 players around the 5×5 board (4 Pawns each), or choose 2 Teams (2v2).\n" +
                     "• In 2 Teams mode, 2 sets of 4 Pawns exist: Player 1 & Player 3 move Team 1's 4 Pawns, while Player 2 & Player 4 move Team 2's 4 Pawns (turns alternate P1 → P2 → P3 → P4).\n" +
                     "• Every individual player must still roll their own initial 4 or 8 to become eligible to move Pawns.\n" +
-                    "• Play locally with Pass & Play, challenge the unbiased Fair Bot, or play online via invite link/random match with live voice chat & emoji reactions.",
+                    "• Play locally with Pass & Play, challenge the unbiased Fair Bot, or play online via invite link/random match with in-match messages & emoji reactions.",
                 imageResId = R.drawable.img_guide_teams,
                 imageCaption = "4 corner seats & 2v2 diagonal alliances (P1 & P3 vs P2 & P4)"
             ),

@@ -68,18 +68,8 @@ class JiggyViewModel(
     appContext: Context? = null
 ) : ViewModel() {
 
-    private val voiceChatManager: OnlineVoiceChatManager? =
-        onlineRepository?.let {
-            OnlineVoiceChatManager(
-                onlineRepository = it,
-                appContext = appContext,
-                onRecordingError = { message ->
-                    _uiState.update { st ->
-                        st.copy(isMicMuted = true, statusMessage = message)
-                    }
-                }
-            )
-        }
+    // Voice chat disabled to eliminate audio-stream Firestore usage; only text messages remain active.
+    private val voiceChatManager: OnlineVoiceChatManager? = null
 
     private var rollJob: Job? = null
     private var botTurnJob: Job? = null
@@ -91,12 +81,17 @@ class JiggyViewModel(
     private var chatMessagesObserveJob: Job? = null
     private var voiceStatesObserveJob: Job? = null
     private var voicePacketsObserveJob: Job? = null
+    private var activeVoiceMatchId: String? = null
+    private var activeVoiceLocalUid: String? = null
     private var heartbeatJob: Job? = null
     private var disconnectTickerJob: Job? = null
     private var lastObservedOnlineRoom: OnlineMatchRoom? = null
     private val timeoutResolveInFlight = mutableSetOf<PlayerId>()
     private var pendingRolls: List<RollResult> = emptyList()
     private data class HardKillCancelState(
+        val turnOwner: PlayerId,
+        val moverOwner: PlayerId,
+        val turnCounter: Int,
         val attackerId: String,
         val attackerFromPathIndex: Int,
         val victimsBefore: List<com.example.model.GamePiece>,
@@ -493,19 +488,17 @@ class JiggyViewModel(
             }
         }
 
-        voiceStatesObserveJob = viewModelScope.launch {
-            repo.observeVoiceStates(matchId).collect { states ->
-                _uiState.update { it.copy(voiceParticipants = states) }
-            }
-        }
+        voiceStatesObserveJob?.cancel()
+        voiceStatesObserveJob = null
+        voicePacketsObserveJob?.cancel()
+        voicePacketsObserveJob = null
+        activeVoiceMatchId = null
+        activeVoiceLocalUid = null
+    }
 
-        voicePacketsObserveJob = viewModelScope.launch {
-            repo.observeVoicePackets(matchId).collect { packets ->
-                if (_uiState.value.isPremiumSubscribed) {
-                    voiceChatManager?.onIncomingPackets(packets, localUid)
-                }
-            }
-        }
+    private fun syncVoicePacketSubscription() {
+        voicePacketsObserveJob?.cancel()
+        voicePacketsObserveJob = null
     }
 
     fun onAppBackgroundedDuringOnlineMatch() {
@@ -577,6 +570,8 @@ class JiggyViewModel(
         voiceStatesObserveJob = null
         voicePacketsObserveJob?.cancel()
         voicePacketsObserveJob = null
+        activeVoiceMatchId = null
+        activeVoiceLocalUid = null
         heartbeatJob?.cancel()
         heartbeatJob = null
         disconnectTickerJob?.cancel()
@@ -671,9 +666,23 @@ class JiggyViewModel(
 
         val isMyMovingTurn = localSeat == room.currentTurn && room.turnPhase == TurnPhase.MOVING && room.status == OnlineMatchStatus.ACTIVE
         val safeSelectedIdx = room.selectedScoreIndex.coerceIn(0, (room.pendingScores.size - 1).coerceAtLeast(0))
+        val sameRoom = prevState.isOnlineMatch && prevState.onlineMatchId == room.id
+        if (!sameRoom || prevState.currentTurn != room.currentTurn || prevState.turnCounter != room.turnCounter) {
+            hardPendingKillCancel = null
+        }
+        val innerBoundary = if (room.gameLevel == GameLevel.HARD) JiggyEngine.HARD_RING0_LAST_INDEX else JiggyEngine.INNER_ENTRY_INDEX
+        val ownersAlreadyInside = if (room.gameLevel == GameLevel.MEDIUM || room.gameLevel == GameLevel.HARD) {
+            room.pieces
+                .filter { it.isFinished || it.pathIndex > innerBoundary }
+                .map { it.owner }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        val effectiveRoomInnerUnlocked = room.innerUnlockedSeats + ownersAlreadyInside
         val currentOwner = JiggyEngine.controlledPieceOwner(room.currentTurn, room.matchMode)
         val currentHasUnlockedInner = (room.gameLevel != GameLevel.MEDIUM && room.gameLevel != GameLevel.HARD) ||
-            currentOwner in room.innerUnlockedSeats
+            currentOwner in effectiveRoomInnerUnlocked
         val playableIndices = if (isMyMovingTurn && room.pendingScores.isNotEmpty()) {
             JiggyEngine.computePlayableScoreIndices(
                 pieces = room.pieces,
@@ -756,7 +765,6 @@ class JiggyViewModel(
             st?.copy(displayName = name, rosterSubtitle = sub) ?: PlayerStats(seat, name, sub)
         }
 
-        val sameRoom = prevState.isOnlineMatch && prevState.onlineMatchId == room.id
         val detectedRemoteAnim = if (sameRoom && prevState.activeMoveAnimation == null) {
             detectRemoteMoveAnimation(prevState.pieces, room.pieces, room.lastRollScore, room.gameLevel)
         } else null
@@ -777,7 +785,7 @@ class JiggyViewModel(
             bonusTurnOnSpecial = room.bonusTurnOnSpecial,
             pieces = room.pieces,
             startedPlayers = room.startedSeats,
-            innerUnlockedPlayers = room.innerUnlockedSeats,
+            innerUnlockedPlayers = effectiveRoomInnerUnlocked,
             currentTurn = room.currentTurn,
             turnPhase = room.turnPhase,
             turnCounter = room.turnCounter,
@@ -846,18 +854,7 @@ class JiggyViewModel(
             scheduleMoveAnimationCleanup(detectedRemoteAnim, moverName)
         }
 
-        if (localSeat != null && prevState.onlineMatchId != room.id) {
-            voiceChatManager?.bindSession(
-                matchId = room.id,
-                localUid = localUid,
-                localSeat = localSeat,
-                displayName = room.seatNames[localSeat] ?: localSeat.defaultName,
-                defaultLoudspeaker = true
-            )
-            if (!updatedUiState.isPremiumSubscribed) {
-                voiceChatManager?.setSpeakerMuted(true)
-            }
-        }
+        // Voice chat disabled; no voice session binding or Firestore voice writes.
 
         // Play audio feedback when remote updates arrive
         if (prevState.isOnlineMatch && prevState.onlineMatchId == room.id) {
@@ -1118,7 +1115,11 @@ class JiggyViewModel(
         var effectiveStatsBase = current.statsByPlayer
         var sevenCancelBanner: String? = null
         if (isHardSevenCancel) {
-            val killSnap = hardPendingKillCancel
+            val rawSnap = hardPendingKillCancel
+            val killSnap = rawSnap?.takeIf {
+                it.turnOwner == current.currentTurn && it.turnCounter == current.turnCounter
+            }
+            hardPendingKillCancel = null
             if (killSnap != null) {
                 val victimsById = killSnap.victimsBefore.associateBy { it.id }
                 effectivePieces = effectivePieces.map { piece ->
@@ -1132,12 +1133,15 @@ class JiggyViewModel(
                         else -> piece
                     }
                 }
-                if (killSnap.unlockedInnerByThisKill) {
+                val hasPawnAlreadyInside = effectivePieces.any { p ->
+                    p.owner == killSnap.moverOwner &&
+                        (p.isFinished || p.pathIndex > JiggyEngine.HARD_RING0_LAST_INDEX)
+                }
+                if (killSnap.unlockedInnerByThisKill && !hasPawnAlreadyInside) {
                     effectiveInnerUnlocked = killSnap.innerUnlockedBefore
                 }
                 effectiveStatsBase = killSnap.statsBefore
                 sevenCancelBanner = "Rolled 7 on bonus turn! Kill of ${killSnap.killedLabels} & bonus roll canceled — play 7 on a valid non-kill move."
-                hardPendingKillCancel = null
             } else {
                 sevenCancelBanner = "Rolled 7 on bonus turn! Bonus roll canceled — play 7 on a valid non-kill move."
             }
@@ -1194,9 +1198,10 @@ class JiggyViewModel(
         }
 
         val playerStarted = current.hasStarted(current.currentTurn)
-        val playerUnlockedInner = if (current.gameLevel == GameLevel.MEDIUM || current.gameLevel == GameLevel.HARD) {
-            JiggyEngine.controlledPieceOwner(current.currentTurn, current.matchMode) in effectiveInnerUnlocked
-        } else true
+        val playerUnlockedInner = current.copy(
+            pieces = effectivePieces,
+            innerUnlockedPlayers = effectiveInnerUnlocked
+        ).hasUnlockedInner(current.currentTurn)
         val canComplete = JiggyEngine.canCompleteAllScores(
             pieces = effectivePieces,
             currentTurn = current.currentTurn,
@@ -1226,6 +1231,7 @@ class JiggyViewModel(
                 )
 
                 pendingRolls = emptyList()
+                hardPendingKillCancel = null
                 val revertedState = current.copy(
                     isRolling = false,
                     pieces = snap.pieces,
@@ -1693,6 +1699,9 @@ class JiggyViewModel(
 
         if (state.gameLevel == GameLevel.HARD && capturedPieces.isNotEmpty()) {
             hardPendingKillCancel = HardKillCancelState(
+                turnOwner = state.currentTurn,
+                moverOwner = moverOwner,
+                turnCounter = state.turnCounter,
                 attackerId = movingPiece.id,
                 attackerFromPathIndex = move.fromPathIndex,
                 victimsBefore = capturedPieces,
@@ -1818,6 +1827,7 @@ class JiggyViewModel(
                 soundEngine.playWinnerMusic()
             }
             pendingRolls = emptyList()
+            hardPendingKillCancel = null
             val wonState = state.copy(
                 pieces = updatedPieces,
                 startedPlayers = newStartedPlayers,
@@ -1957,6 +1967,7 @@ class JiggyViewModel(
         }
 
         pendingRolls = emptyList()
+        hardPendingKillCancel = null
         val nextPlayer = JiggyEngine.nextTurnPlayer(
             current = state.currentTurn,
             matchMode = state.matchMode,
@@ -2546,49 +2557,15 @@ class JiggyViewModel(
     }
 
     fun toggleMicMuted(hasRecordPermission: Boolean) {
-        if (!_uiState.value.isPremiumSubscribed) {
-            _uiState.update { it.copy(showPremiumDialog = true) }
-            return
-        }
-        val currentMuted = _uiState.value.isMicMuted
-        val wantMuted = !currentMuted
-        val mgr = voiceChatManager ?: return
-        val applied = mgr.setMicMuted(wantMuted, hasRecordPermission)
-        if (!wantMuted && !applied) {
-            _uiState.update {
-                it.copy(
-                    isMicMuted = true,
-                    statusMessage = "Microphone permission is needed to unmute voice chat"
-                )
-            }
-        } else {
-            _uiState.update { it.copy(isMicMuted = wantMuted) }
-        }
+        // Voice chat disabled; text messages only.
     }
 
     fun toggleSpeakerMuted() {
-        if (!_uiState.value.isPremiumSubscribed) {
-            _uiState.update { it.copy(showPremiumDialog = true) }
-            return
-        }
-        val wantMuted = !_uiState.value.isSpeakerMuted
-        voiceChatManager?.setSpeakerMuted(wantMuted)
-        _uiState.update { it.copy(isSpeakerMuted = wantMuted) }
+        // Voice chat disabled; text messages only.
     }
 
     fun toggleLoudspeaker() {
-        if (!_uiState.value.isPremiumSubscribed) {
-            _uiState.update { it.copy(showPremiumDialog = true) }
-            return
-        }
-        val wantLoudspeaker = !_uiState.value.isLoudspeakerEnabled
-        voiceChatManager?.setLoudspeakerEnabled(wantLoudspeaker)
-        _uiState.update {
-            it.copy(
-                isLoudspeakerEnabled = wantLoudspeaker,
-                isSpeakerMuted = if (wantLoudspeaker && it.isSpeakerMuted) false else it.isSpeakerMuted
-            )
-        }
+        // Voice chat disabled; text messages only.
     }
 
     override fun onCleared() {
@@ -2611,7 +2588,7 @@ class JiggyViewModel(
 
     companion object {
         const val DISCONNECT_GRACE_PERIOD_MS = 60_000L
-        const val ONLINE_HEARTBEAT_INTERVAL_MS = 12_000L
-        const val STALE_HEARTBEAT_THRESHOLD_MS = 26_000L
+        const val ONLINE_HEARTBEAT_INTERVAL_MS = 30_000L
+        const val STALE_HEARTBEAT_THRESHOLD_MS = 68_000L
     }
 }

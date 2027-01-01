@@ -369,7 +369,11 @@ data class JiggyUiState(
         } else {
             id
         }
-        return owner in innerUnlockedPlayers
+        if (owner in innerUnlockedPlayers) return true
+        val outerLastIndex = if (gameLevel == GameLevel.HARD) 31 else 15
+        return pieces.any { p ->
+            p.owner == owner && (p.isFinished || p.pathIndex > outerLastIndex)
+        }
     }
     fun statsFor(id: PlayerId): PlayerStats = statsByPlayer[id]
         ?: PlayerStats(id, effectivePlayerName(id), id.seatTitle)

@@ -39,7 +39,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -330,6 +332,33 @@ fun Board3DView(
         JiggyEngine.boardRotationQuarterTurnsCW(perspectiveSeat, matchMode)
     }
 
+    val activePathOwner = remember(selectedPieceId, selectedMove, pieces, currentTurn, matchMode) {
+        val targetPieceId = selectedMove?.pieceId ?: selectedPieceId
+        val selectedOwner = targetPieceId?.let { id -> pieces.firstOrNull { it.id == id }?.owner }
+        val rawOwner = selectedOwner ?: currentTurn
+        JiggyEngine.controlledPieceOwner(rawOwner, matchMode)
+    }
+    val activePathColor = remember(activePathOwner) {
+        paletteForPlayer(activePathOwner).main
+    }
+    val activePlayerPath = remember(activePathOwner, gameLevel) {
+        JiggyEngine.pathFor(activePathOwner, gameLevel)
+    }
+    val isActivePathInnerUnlocked = remember(activePathOwner, gameLevel, innerUnlockedPlayers) {
+        gameLevel == GameLevel.EASY || activePathOwner in innerUnlockedPlayers
+    }
+    val selectedPieceStartIndex = remember(selectedPieceId, selectedMove, pieces) {
+        val id = selectedMove?.pieceId ?: selectedPieceId
+        id?.let { pid -> pieces.firstOrNull { it.id == pid }?.pathIndex }
+    }
+    val highlightedStepCoords = remember(selectedMove, legalMoves) {
+        if (selectedMove != null) {
+            selectedMove.stepPath.toSet()
+        } else {
+            legalMoves.flatMap { it.stepPath }.toSet()
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(1f)
@@ -402,33 +431,47 @@ fun Board3DView(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Crisp highlight rings & step dots aligned directly on 9x9 embossed cells
+                        // Player-colored transparent path highlight + crisp target rings on 9x9 embossed cells
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val cellW = size.width / hardGrid
                             val cellH = size.height / hardGrid
+
+                            drawPlayerPathHighlight(
+                                path = activePlayerPath,
+                                playerColor = activePathColor,
+                                gameLevel = GameLevel.HARD,
+                                innerUnlocked = isActivePathInnerUnlocked,
+                                rotationTurnsCW = rotationTurnsCW,
+                                selectedPieceIndex = selectedPieceStartIndex,
+                                activeStepTrail = highlightedStepCoords,
+                                targetCoords = allTargetCoords,
+                                isTexturedBoard = true
+                            )
+
                             for (vr in 0 until hardGrid) {
                                 for (vc in 0 until hardGrid) {
                                     val coord = JiggyEngine.visualToLogicalCoord(BoardCoord(vr, vc), rotationTurnsCW, hardGrid)
                                     val topLeft = Offset(vc * cellW, vr * cellH)
 
                                     if (coord in stepPathCoords && coord !in allTargetCoords) {
+                                        val center = Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f)
                                         drawCircle(
-                                            color = Color.Black.copy(alpha = 0.32f),
-                                            radius = cellW * 0.21f,
-                                            center = Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f)
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            radius = cellW * 0.19f,
+                                            center = center
                                         )
                                         drawCircle(
-                                            color = if (isGold) Color(0xFF00E5FF) else BrightGold,
+                                            color = activePathColor.copy(alpha = 0.94f),
                                             radius = cellW * 0.14f,
-                                            center = Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f)
+                                            center = center
                                         )
                                     }
 
                                     if (coord in allTargetCoords) {
                                         val isCapture = coord in captureTargetCoords
-                                        val highlightColor = if (isCapture) Color(0xFFFF1744) else Color(0xFF00E676)
+                                        val highlightColor = if (isCapture) Color(0xFFFF1744) else activePathColor
                                         drawRoundRect(
-                                            color = highlightColor.copy(alpha = 0.30f * targetPulse),
+                                            color = highlightColor.copy(alpha = 0.34f * targetPulse),
                                             topLeft = Offset(topLeft.x + 1.5f, topLeft.y + 1.5f),
                                             size = Size(cellW - 3f, cellH - 3f),
                                             cornerRadius = CornerRadius(5f, 5f)
@@ -548,10 +591,22 @@ fun Board3DView(
                         .offset(x = gridOffsetX, y = gridOffsetY)
                         .size(gridSize)
                 ) {
-                    // Translucent highlights, target rings, and directional inner-entry hints
+                    // Translucent player-colored path highlight, target rings, and directional inner-entry hints
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val cellW = size.width / JiggyEngine.GRID_SIZE
                         val cellH = size.height / JiggyEngine.GRID_SIZE
+
+                        drawPlayerPathHighlight(
+                            path = activePlayerPath,
+                            playerColor = activePathColor,
+                            gameLevel = GameLevel.MEDIUM,
+                            innerUnlocked = isActivePathInnerUnlocked,
+                            rotationTurnsCW = rotationTurnsCW,
+                            selectedPieceIndex = selectedPieceStartIndex,
+                            activeStepTrail = highlightedStepCoords,
+                            targetCoords = allTargetCoords,
+                            isTexturedBoard = true
+                        )
 
                         for (vr in 0 until JiggyEngine.GRID_SIZE) {
                             for (vc in 0 until JiggyEngine.GRID_SIZE) {
@@ -559,23 +614,24 @@ fun Board3DView(
                                 val topLeft = Offset(vc * cellW, vr * cellH)
 
                                 if (coord in stepPathCoords && coord !in allTargetCoords) {
+                                    val center = Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f)
                                     drawCircle(
-                                        color = Color.Black.copy(alpha = 0.25f),
-                                        radius = cellW * 0.19f,
-                                        center = Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f)
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        radius = cellW * 0.18f,
+                                        center = center
                                     )
                                     drawCircle(
-                                        color = BrightGold.copy(alpha = 0.90f),
-                                        radius = cellW * 0.14f,
-                                        center = Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f)
+                                        color = activePathColor.copy(alpha = 0.94f),
+                                        radius = cellW * 0.13f,
+                                        center = center
                                     )
                                 }
 
                                 if (coord in allTargetCoords) {
                                     val isCapture = coord in captureTargetCoords
-                                    val highlightColor = if (isCapture) Color(0xFFFF3D3D) else Color(0xFF00E676)
+                                    val highlightColor = if (isCapture) Color(0xFFFF3D3D) else activePathColor
                                     drawRoundRect(
-                                        color = highlightColor.copy(alpha = 0.28f * targetPulse),
+                                        color = highlightColor.copy(alpha = 0.30f * targetPulse),
                                         topLeft = Offset(topLeft.x + 3f, topLeft.y + 3f),
                                         size = Size(cellW - 6f, cellH - 6f),
                                         cornerRadius = CornerRadius(8f, 8f)
@@ -845,19 +901,25 @@ fun Board3DView(
 
                             // Highlight path step trail when a piece is selected
                             if (coord in stepPathCoords && coord !in allTargetCoords) {
+                                val center = Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f)
                                 drawCircle(
-                                    color = BrightGold.copy(alpha = 0.42f),
-                                    radius = cellW * 0.16f,
-                                    center = Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f)
+                                    color = Color.White.copy(alpha = 0.80f),
+                                    radius = cellW * 0.18f,
+                                    center = center
+                                )
+                                drawCircle(
+                                    color = activePathColor.copy(alpha = 0.90f),
+                                    radius = cellW * 0.13f,
+                                    center = center
                                 )
                             }
 
                             // Highlight valid destination targets
                             if (coord in allTargetCoords) {
                                 val isCapture = coord in captureTargetCoords
-                                val highlightColor = if (isCapture) Color(0xFFEF5350) else Color(0xFF43A047)
+                                val highlightColor = if (isCapture) Color(0xFFEF5350) else activePathColor
                                 drawRoundRect(
-                                    color = highlightColor.copy(alpha = 0.26f * targetPulse),
+                                    color = highlightColor.copy(alpha = 0.28f * targetPulse),
                                     topLeft = Offset(topLeft.x + 3f, topLeft.y + 3f),
                                     size = Size(cellW - 6f, cellH - 6f),
                                     cornerRadius = CornerRadius(8f, 8f)
@@ -897,6 +959,21 @@ fun Board3DView(
                             }
                         }
                     }
+
+                    // Player-colored transparent path highlight + directional ribbon for Easy 5x5
+                    drawPlayerPathHighlight(
+                        path = activePlayerPath,
+                        playerColor = activePathColor,
+                        gameLevel = GameLevel.EASY,
+                        innerUnlocked = true,
+                        rotationTurnsCW = rotationTurnsCW,
+                        selectedPieceIndex = selectedPieceStartIndex,
+                        activeStepTrail = highlightedStepCoords,
+                        targetCoords = allTargetCoords,
+                        isTexturedBoard = boardStyle == BoardStyle.OBSIDIAN_GOLD ||
+                            boardStyle == BoardStyle.COSMIC_HERO_ARENA ||
+                            boardStyle == BoardStyle.TURBO_MECHA_SPEEDWAY
+                    )
 
                     // Directional inward entry arrows rotated to match the viewer's perspective
                     fun rotateBoardOffset(pt: Offset): Offset = when (Math.floorMod(rotationTurnsCW, 4)) {
@@ -1306,6 +1383,166 @@ private fun HomeBadge(
             color = if (isActiveTurn) Color.White else inactiveText
         )
     }
+}
+
+private fun DrawScope.drawPlayerPathHighlight(
+    path: List<BoardCoord>,
+    playerColor: Color,
+    gameLevel: GameLevel,
+    innerUnlocked: Boolean,
+    rotationTurnsCW: Int,
+    selectedPieceIndex: Int?,
+    activeStepTrail: Set<BoardCoord>,
+    targetCoords: Set<BoardCoord>,
+    isTexturedBoard: Boolean
+) {
+    if (path.isEmpty()) return
+    val gridSize = JiggyEngine.gridSizeFor(gameLevel)
+    val cellW = size.width / gridSize
+    val cellH = size.height / gridSize
+    val outerRingCount = if (gameLevel == GameLevel.HARD) JiggyEngine.HARD_RING0_SIZE else 16
+    val pad = if (gridSize == 9) 1.5f else 2.5f
+    val corner = if (gridSize == 9) 4f else 7f
+
+    val visualCenters = ArrayList<Offset>(path.size)
+
+    path.forEachIndexed { idx, logical ->
+        val v = JiggyEngine.logicalToVisualCoord(logical, rotationTurnsCW, gridSize)
+        val topLeft = Offset(v.col * cellW, v.row * cellH)
+        visualCenters.add(Offset(topLeft.x + cellW / 2f, topLeft.y + cellH / 2f))
+
+        val isInner = idx >= outerRingCount
+        val isStep = logical in activeStepTrail && logical !in targetCoords
+        val isBehindSelected = selectedPieceIndex != null && selectedPieceIndex >= 0 && idx < selectedPieceIndex
+
+        val fillAlpha = when {
+            isStep -> if (isTexturedBoard) 0.32f else 0.25f
+            isInner && !innerUnlocked -> if (isTexturedBoard) 0.06f else 0.04f
+            isBehindSelected -> if (isTexturedBoard) 0.07f else 0.05f
+            else -> if (isTexturedBoard) 0.16f else 0.12f
+        }
+        val borderAlpha = when {
+            isStep -> 0.58f
+            isInner && !innerUnlocked -> 0.10f
+            isBehindSelected -> 0.12f
+            else -> if (isTexturedBoard) 0.28f else 0.22f
+        }
+
+        drawRoundRect(
+            color = playerColor.copy(alpha = fillAlpha),
+            topLeft = Offset(topLeft.x + pad, topLeft.y + pad),
+            size = Size((cellW - pad * 2f).coerceAtLeast(1f), (cellH - pad * 2f).coerceAtLeast(1f)),
+            cornerRadius = CornerRadius(corner, corner)
+        )
+        drawRoundRect(
+            color = playerColor.copy(alpha = borderAlpha),
+            topLeft = Offset(topLeft.x + pad, topLeft.y + pad),
+            size = Size((cellW - pad * 2f).coerceAtLeast(1f), (cellH - pad * 2f).coerceAtLeast(1f)),
+            cornerRadius = CornerRadius(corner, corner),
+            style = Stroke(width = if (gridSize == 9) 1.1f else 1.6f)
+        )
+    }
+
+    // Translucent directional ribbon tracing the active player's path in their exact coin color
+    val ribbonWidth = (cellW * if (gridSize == 9) 0.11f else 0.09f).coerceAtLeast(2.2f)
+    val outerLast = (outerRingCount - 1).coerceAtMost(visualCenters.lastIndex)
+
+    if (outerLast >= 1) {
+        val outerRibbon = Path().apply {
+            moveTo(visualCenters[0].x, visualCenters[0].y)
+            for (i in 1..outerLast) {
+                lineTo(visualCenters[i].x, visualCenters[i].y)
+            }
+            if (!innerUnlocked) {
+                // Loop back to Home to indicate outer ring revolves until 1 capture unlocks inner ring
+                lineTo(visualCenters[0].x, visualCenters[0].y)
+            }
+        }
+        drawPath(
+            path = outerRibbon,
+            color = playerColor.copy(alpha = if (isTexturedBoard) 0.30f else 0.22f),
+            style = Stroke(
+                width = ribbonWidth,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
+
+    if (outerLast + 1 <= visualCenters.lastIndex) {
+        val innerRibbon = Path().apply {
+            moveTo(visualCenters[outerLast].x, visualCenters[outerLast].y)
+            for (i in (outerLast + 1)..visualCenters.lastIndex) {
+                lineTo(visualCenters[i].x, visualCenters[i].y)
+            }
+        }
+        val innerAlpha = if (innerUnlocked) {
+            if (isTexturedBoard) 0.32f else 0.24f
+        } else {
+            0.10f
+        }
+        drawPath(
+            path = innerRibbon,
+            color = playerColor.copy(alpha = innerAlpha),
+            style = Stroke(
+                width = ribbonWidth * (if (innerUnlocked) 1.0f else 0.72f),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
+
+    // Subtle directional chevrons along the route so travel direction is clear at a glance
+    val chevronStep = if (gridSize == 9) 5 else 3
+    val chevronColor = playerColor.copy(alpha = if (isTexturedBoard) 0.56f else 0.44f)
+    val chevronSize = (cellW * if (gridSize == 9) 0.14f else 0.11f).coerceAtLeast(3.2f)
+    val chevronLimit = if (innerUnlocked) visualCenters.lastIndex else outerLast
+
+    var idx = 1
+    while (idx <= chevronLimit) {
+        val from = visualCenters[idx - 1]
+        val to = visualCenters[idx]
+        drawPathChevron(
+            from = from,
+            to = to,
+            color = chevronColor,
+            headSize = chevronSize,
+            strokeWidth = (ribbonWidth * 0.55f).coerceAtLeast(1.8f)
+        )
+        idx += chevronStep
+    }
+    // Always show directional chevron at the outer->inner transition gate when unlocked
+    if (innerUnlocked && outerLast + 1 <= visualCenters.lastIndex) {
+        drawPathChevron(
+            from = visualCenters[outerLast],
+            to = visualCenters[outerLast + 1],
+            color = playerColor.copy(alpha = 0.72f),
+            headSize = chevronSize * 1.15f,
+            strokeWidth = (ribbonWidth * 0.65f).coerceAtLeast(2.0f)
+        )
+    }
+}
+
+private fun DrawScope.drawPathChevron(
+    from: Offset,
+    to: Offset,
+    color: Color,
+    headSize: Float,
+    strokeWidth: Float
+) {
+    val mid = Offset((from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f)
+    val dx = to.x - from.x
+    val dy = to.y - from.y
+    val len = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
+    val ux = dx / len
+    val uy = dy / len
+    val px = -uy
+    val py = ux
+    val tip = Offset(mid.x + ux * (headSize * 0.45f), mid.y + uy * (headSize * 0.45f))
+    val leftWing = Offset(tip.x - ux * headSize + px * (headSize * 0.72f), tip.y - uy * headSize + py * (headSize * 0.72f))
+    val rightWing = Offset(tip.x - ux * headSize - px * (headSize * 0.72f), tip.y - uy * headSize - py * (headSize * 0.72f))
+    drawLine(color = color, start = leftWing, end = tip, strokeWidth = strokeWidth, cap = StrokeCap.Round)
+    drawLine(color = color, start = rightWing, end = tip, strokeWidth = strokeWidth, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawArrowHint(

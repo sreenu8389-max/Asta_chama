@@ -62,3 +62,22 @@ fun unwrapFirestoreError(error: Throwable): Throwable {
     if (firestoreError == null && error is CancellationException) throw error
     return firestoreError ?: error
 }
+
+fun isQuotaExceededError(error: Throwable?): Boolean {
+    if (error == null) return false
+    val chain = generateSequence(error) { it.cause }
+    return chain.any { t ->
+        (t is FirebaseFirestoreException && t.code == FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) ||
+            (t.message?.contains("RESOURCE_EXHAUSTED", ignoreCase = true) == true) ||
+            (t.message?.contains("Quota exceeded", ignoreCase = true) == true)
+    }
+}
+
+fun friendlyFirestoreErrorMessage(error: Throwable?, fallback: String): String {
+    if (isQuotaExceededError(error)) {
+        return "Online server daily limit reached right now. You can continue playing Offline, or try Online again after the daily reset."
+    }
+    val root = error?.let { runCatching { unwrapFirestoreError(it) }.getOrNull() } ?: error
+    return root?.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+}
+

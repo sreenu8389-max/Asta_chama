@@ -131,10 +131,24 @@ class OnlineRepository(
                     updateMap["currentMatchId"] = FieldValue.delete()
                 }
                 docRef.update(updateMap).await()
+                val existing = snap.toObject(PlayerProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                return Result.success(
+                    existing?.copy(
+                        displayName = finalName,
+                        onlineStatus = status.name,
+                        currentMatchId = currentMatchId
+                    )
+                )
             }
-            val updated = docRef.get().await()
-                .toObject(PlayerProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            Result.success(updated)
+            val created = PlayerProfile(
+                id = uid,
+                userId = uid,
+                displayName = cleanName,
+                onlineStatus = status.name,
+                currentMatchId = currentMatchId,
+                hasConfirmedName = false
+            )
+            Result.success(created)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -295,7 +309,7 @@ class OnlineRepository(
         val path = "playerProfiles"
         return db.collection(path)
             .whereEqualTo("publicLeaderboard", true)
-            .limit(100)
+            .limit(25)
             .snapshots()
             .map { snapshot ->
                 snapshot.toObjects(PlayerProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -734,6 +748,7 @@ class OnlineRepository(
         val path = "matches"
         return db.collection(path)
             .whereArrayContains("memberUids", userId)
+            .limit(25)
             .snapshots()
             .map { snapshot ->
                 snapshot.documents.mapNotNull { parseMatchRoom(it) }
@@ -1598,7 +1613,7 @@ class OnlineRepository(
         val path = "matches/$matchId/voicePackets"
         return db.collection("matches").document(matchId).collection("voicePackets")
             .orderBy("createdAt", Query.Direction.ASCENDING)
-            .limitToLast(18)
+            .limitToLast(8)
             .snapshots()
             .map { snap ->
                 snap.documents.mapNotNull { doc ->
@@ -1904,7 +1919,7 @@ class OnlineRepository(
 
     // --- Push Notifications: Admin Announcements & FCM Device Tokens ---
 
-    fun observeAnnouncements(limitCount: Long = 25): Flow<List<AppAnnouncement>> {
+    fun observeAnnouncements(limitCount: Long = 10): Flow<List<AppAnnouncement>> {
         return db.collection("announcements")
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(limitCount)
@@ -1915,6 +1930,24 @@ class OnlineRepository(
                 }
             }
             .catch { emit(emptyList()) }
+    }
+
+    suspend fun fetchAnnouncementsOnce(limitCount: Long = 10): List<AppAnnouncement> {
+        return try {
+            db.collection("announcements")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(limitCount)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { doc ->
+                    doc.toObject(AppAnnouncement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     suspend fun saveFcmToken(deviceId: String, token: String): Result<Unit> {
@@ -2029,6 +2062,11 @@ class OnlineRepository(
                 if (!snap.exists()) return@runTransaction
                 val remoteId = snap.getString("activeSessionId") ?: ""
                 if (remoteId != sessionId) return@runTransaction
+                val existingActive = snap.getBoolean("premiumActive")
+                val existingPlan = snap.getString("premiumPlanId")
+                if (existingActive == premiumActive && existingPlan == cleanPlan) {
+                    return@runTransaction
+                }
                 val updates = mutableMapOf<String, Any>(
                     "premiumActive" to premiumActive,
                     "updatedAt" to FieldValue.serverTimestamp()

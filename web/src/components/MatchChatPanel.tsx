@@ -62,7 +62,7 @@ export function MatchChatPanel({
           <div className="announcement-item">
             <strong>PRO Feature</strong>
             <p className="muted-sm">
-              Live Voice &amp; Text Chat is available to PRO members. All players enjoy free PRO access through January 31, 2027.
+              In-Match Text Chat is available to PRO members. All players enjoy free PRO access through January 31, 2027.
             </p>
           </div>
         ) : (

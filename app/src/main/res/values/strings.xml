@@ -20,7 +20,7 @@
     <string name="menu_share_app">Share App</string>
     <string name="menu_share_app_subtitle">Invite friends to play Asta Chamma</string>
     <string name="share_app_chooser_title">Share Asta Chamma</string>
-    <string name="share_app_message">Play Asta Chamma — the classic 5x5 Indian strategy board game with online multiplayer, live voice chat, Fair Bot, and cowrie shells! Download on Google Play: https://play.google.com/store/apps/details?id=com.aistudio.jiggyboard.svsiwn</string>
+    <string name="share_app_message">Play Asta Chamma — the classic 5x5 Indian strategy board game with online multiplayer, match messages, Fair Bot, and cowrie shells! Download on Google Play: https://play.google.com/store/apps/details?id=com.aistudio.jiggyboard.svsiwn</string>
     <string name="exit_dialog_title">Exit Asta Chamma?</string>
     <string name="exit_dialog_message">Do you want to exit the app? You can stay and keep playing anytime.</string>
     <string name="exit_dialog_stay">Stay</string>
@@ -115,7 +115,7 @@
     <!-- New Year Launch Offer: 1 Month Free PRO -->
     <string name="promo_new_year_badge">NEW YEAR OFFER • FREE PRO</string>
     <string name="promo_new_year_title">1 Month Free PRO for Everyone!</string>
-    <string name="promo_new_year_subtitle">Celebrate the launch &amp; New Year! All 3D coin packs, themed boards, Hard 9×9 Gold &amp; Silver, Live Voice &amp; Text Chat, and ad-free play are FREE until Jan 31, 2027. No card required · Does not auto-renew.</string>
+    <string name="promo_new_year_subtitle">Celebrate the launch &amp; New Year! All 3D coin packs, themed boards, Hard 9×9 Gold &amp; Silver, In-Match Text Chat, and ad-free play are FREE until Jan 31, 2027. No card required · Does not auto-renew.</string>
 
     <!-- Single Active Device Session -->
     <string name="session_takeover_title">Log Out Other Device?</string>
@@ -125,13 +125,13 @@
     <string name="session_forced_logout_title">Signed Out</string>
     <string name="session_forced_logout_ok">OK</string>
 
-    <!-- PRO Online Voice & Text Chat + In-Game Add Friend -->
+    <!-- PRO Online Text Chat + In-Game Add Friend -->
     <string name="online_chat_title">Match Chat</string>
     <string name="online_chat_pro_badge">PRO</string>
     <string name="online_chat_placeholder">Type a message…</string>
     <string name="online_chat_send_cd">Send message</string>
     <string name="online_chat_open_cd">Open match text chat</string>
-    <string name="online_chat_pro_locked_cd">PRO required for live voice and text chat</string>
+    <string name="online_chat_pro_locked_cd">PRO required for in-match text chat</string>
     <string name="online_chat_empty">Say hi or tap a quick message below!</string>
     <string name="online_add_friend_cd">Send friend request to %1$s</string>
     <string name="online_add_friend_sent">Sent</string>

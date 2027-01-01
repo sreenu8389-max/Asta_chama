@@ -252,7 +252,10 @@ export function computeLegalMoves(
   const goalIdx = goalIndexFor(level);
   const safeSet = safeKeysFor(level);
   const myPieces = pieces.filter((p) => p.owner === owner && p.pathIndex < goalIdx);
-  const unlocked = innerUnlocked.has(owner);
+  const ring0Size = level === 'HARD' ? HARD_RING0_SIZE : EASY_RING0_SIZE;
+  const unlocked =
+    innerUnlocked.has(owner) ||
+    pieces.some((p) => p.owner === owner && p.pathIndex >= ring0Size);
 
   const bigPieces = myPieces.filter((p) => p.juvvaRank === 'BIG');
   const smallPieces = myPieces.filter((p) => p.juvvaRank === 'SMALL');

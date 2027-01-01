@@ -34,7 +34,17 @@ export interface OnlineProfile {
   onlineStatus: 'ONLINE' | 'IN_GAME' | 'OFFLINE';
   gamesPlayed?: number;
   gamesWon?: number;
+  totalFours?: number;
+  totalEights?: number;
   totalCaptures?: number;
+  dayKey?: string;
+  dayWins?: number;
+  weekKey?: string;
+  weekWins?: number;
+  monthKey?: string;
+  monthWins?: number;
+  yearKey?: string;
+  yearWins?: number;
   publicLeaderboard?: boolean;
 }
 

@@ -427,37 +427,51 @@ export function App() {
     };
   }, [firebaseReady, verifyOrClaimSession]);
 
-  // Subscribe to public announcements
+  // Subscribe to public announcements only when viewing Account & Friends tab
   useEffect(() => {
-    if (!firebaseReady) return;
+    if (!firebaseReady || activeTab !== 'ACCOUNT') return;
     const unsubAnn = observeAnnouncements(setAnnouncements);
     return () => {
       unsubAnn();
     };
-  }, [firebaseReady]);
+  }, [firebaseReady, activeTab]);
 
+  // Subscribe to Online Lobby streams (leaderboard & open rooms) only when Online tab is active
   useEffect(() => {
-    if (!firebaseReady || !user) {
-      setLeaderboard([]);
-      setFriends([]);
-      setIncomingRequests([]);
-      setOutgoingRequestUids(new Set());
-      setOpenRooms([]);
+    if (!firebaseReady || !user || activeTab !== 'ONLINE') {
+      if (!user) {
+        setLeaderboard([]);
+        setOpenRooms([]);
+      }
       return;
     }
     const unsubLb = observeLeaderboard(setLeaderboard);
-    const unsubFr = observeFriends(user.uid, setFriends);
-    const unsubIn = observeIncomingFriendRequests(user.uid, setIncomingRequests);
-    const unsubOut = observeOutgoingFriendRequests(user.uid, setOutgoingRequestUids);
     const unsubRooms = observeOpenAndMyMatches(user.uid, setOpenRooms);
     return () => {
       unsubLb();
+      unsubRooms();
+    };
+  }, [firebaseReady, user, activeTab]);
+
+  // Subscribe to Friends & Requests only when in Account tab or in an active Online match
+  useEffect(() => {
+    if (!firebaseReady || !user || (activeTab !== 'ACCOUNT' && !activeOnlineMatchId)) {
+      if (!user) {
+        setFriends([]);
+        setIncomingRequests([]);
+        setOutgoingRequestUids(new Set());
+      }
+      return;
+    }
+    const unsubFr = observeFriends(user.uid, setFriends);
+    const unsubIn = observeIncomingFriendRequests(user.uid, setIncomingRequests);
+    const unsubOut = observeOutgoingFriendRequests(user.uid, setOutgoingRequestUids);
+    return () => {
       unsubFr();
       unsubIn();
       unsubOut();
-      unsubRooms();
     };
-  }, [firebaseReady, user]);
+  }, [firebaseReady, user, activeTab, activeOnlineMatchId]);
 
   // Observe active online match, reactions & text chat
   useEffect(() => {
@@ -583,6 +597,48 @@ export function App() {
     for (const m of legalMoves) for (const id of m.movingIds) ids.add(id);
     return ids;
   }, [legalMoves]);
+
+  const activePathOwner: PlayerId = useMemo(() => {
+    if (mode === 'TWO_TEAMS') {
+      return currentTurn === 'ONE' || currentTurn === 'THREE' ? 'ONE' : 'TWO';
+    }
+    return currentTurn;
+  }, [currentTurn, mode]);
+
+  const activePathColor = PLAYER_COLORS[activePathOwner];
+  const activePlayerPath = useMemo(
+    () => pathFor(activePathOwner, level),
+    [activePathOwner, level]
+  );
+  const activeOuterCount = level === 'HARD' ? 32 : 16;
+  const activeInnerUnlocked = level === 'EASY' || innerUnlocked.has(activePathOwner);
+
+  const activePathIndexByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    activePlayerPath.forEach((coord, i) => map.set(coordKey(coord), i));
+    return map;
+  }, [activePlayerPath]);
+
+  const legalStepKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const m of legalMoves) {
+      const movingPiece = pieces.find((p) => p.id === m.movingIds[0]);
+      if (!movingPiece) continue;
+      const pPath = pathFor(movingPiece.owner, level);
+      if (m.targetIndex > movingPiece.pathIndex) {
+        for (let i = movingPiece.pathIndex + 1; i <= m.targetIndex && i < pPath.length; i++) {
+          keys.add(coordKey(pPath[i]));
+        }
+      } else if (level === 'HARD' && movingPiece.pathIndex < 32) {
+        const ring = 32;
+        const dist = (m.targetIndex - movingPiece.pathIndex + ring) % ring;
+        for (let s = 1; s <= dist; s++) {
+          keys.add(coordKey(pPath[(movingPiece.pathIndex + s) % ring]));
+        }
+      }
+    }
+    return keys;
+  }, [legalMoves, pieces, level]);
 
   const recordHistory = useCallback(
     (player: PlayerId, tool: ResolvedDiceTool, score: number, summary: string) => {
@@ -733,7 +789,18 @@ export function App() {
       const { nextPieces, formedJuvva } = applyMove(pieces, move, currentTurn, level);
       const killed = move.capturesIds.length > 0;
       const nextUnlocked = new Set(innerUnlocked);
-      if (killed) nextUnlocked.add(currentTurn);
+      if (killed) {
+        nextUnlocked.add(currentTurn);
+        if (mode === 'TWO_TEAMS') {
+          if (currentTurn === 'ONE' || currentTurn === 'TWO') {
+            nextUnlocked.add('ONE');
+            nextUnlocked.add('TWO');
+          } else {
+            nextUnlocked.add('THREE');
+            nextUnlocked.add('FOUR');
+          }
+        }
+      }
 
       if (killed) {
         const gHalf = (gridSizeFor(level) - 1) / 2 || 1;
@@ -1304,6 +1371,45 @@ export function App() {
                     gridTemplateRows: `repeat(${gridSize}, minmax(0, 1fr))`
                   }}
                 >
+                  <svg
+                    className="path-ribbon-svg"
+                    viewBox={`0 0 ${gridSize * 100} ${gridSize * 100}`}
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    {activePlayerPath.length > 1 && (
+                      <>
+                        <polyline
+                          fill="none"
+                          stroke={activePathColor}
+                          strokeOpacity={0.34}
+                          strokeWidth={level === 'HARD' ? 11 : 9}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={[
+                            ...activePlayerPath.slice(0, activeOuterCount),
+                            ...(!activeInnerUnlocked ? [activePlayerPath[0]] : [])
+                          ]
+                            .map((pt) => `${pt.c * 100 + 50},${pt.r * 100 + 50}`)
+                            .join(' ')}
+                        />
+                        {activeOuterCount < activePlayerPath.length && (
+                          <polyline
+                            fill="none"
+                            stroke={activePathColor}
+                            strokeOpacity={activeInnerUnlocked ? 0.36 : 0.12}
+                            strokeWidth={level === 'HARD' ? 11 : 9}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={activePlayerPath
+                              .slice(activeOuterCount - 1)
+                              .map((pt) => `${pt.c * 100 + 50},${pt.r * 100 + 50}`)
+                              .join(' ')}
+                          />
+                        )}
+                      </>
+                    )}
+                  </svg>
                   {Array.from({ length: gridSize * gridSize }).map((_, idx) => {
                     const r = Math.floor(idx / gridSize);
                     const c = idx % gridSize;
@@ -1312,6 +1418,9 @@ export function App() {
                     const isGoal = r === Math.floor(gridSize / 2) && c === Math.floor(gridSize / 2);
                     const isZuvva = juvvaPointKeys.has(key);
                     const isTarget = legalTargetKeys.has(key);
+                    const isStepCell = legalStepKeys.has(key) && !isTarget;
+                    const pathIdx = activePathIndexByKey.get(key);
+                    const isLockedInner = pathIdx !== undefined && pathIdx >= activeOuterCount && !activeInnerUnlocked;
                     const homeOwner = homeOwnerByKey.get(key);
                     const cellPieces = piecesByCoord.get(key) ?? [];
 
@@ -1324,15 +1433,29 @@ export function App() {
                             : 'easy-tile-odd'
                         : '';
 
+                    const pathTintHex = isTarget
+                      ? `${activePathColor}44`
+                      : isStepCell
+                        ? `${activePathColor}4A`
+                        : isLockedInner
+                          ? `${activePathColor}12`
+                          : `${activePathColor}26`;
+
                     return (
                       <div
                         key={key}
                         className={`cell ${easyTileClass} ${level !== 'EASY' ? 'cell-overlay' : ''} ${isSafe ? 'cell-safe' : ''} ${isGoal ? 'cell-goal' : ''} ${isTarget ? 'cell-target' : ''}`}
-                        style={
-                          level === 'EASY' && homeOwner
-                            ? { backgroundColor: `${PLAYER_COLORS[homeOwner]}26` }
-                            : undefined
-                        }
+                        style={{
+                          backgroundColor:
+                            level === 'EASY' && homeOwner
+                              ? `${PLAYER_COLORS[homeOwner]}33`
+                              : pathTintHex,
+                          boxShadow: isTarget
+                            ? `inset 0 0 0 3px ${activePathColor}`
+                            : isStepCell
+                              ? `inset 0 0 0 1.5px ${activePathColor}99`
+                              : `inset 0 0 0 1px ${activePathColor}${isLockedInner ? '18' : '38'}`
+                        }}
                         onClick={() => {
                           const move = legalMoves.find((m) => coordKey(m.targetCoord) === key);
                           if (move) void handleMove(move);
@@ -1698,7 +1821,13 @@ export function App() {
             </div>
           )}
 
-          <LeaderboardCard rows={leaderboard} configured={firebaseReady} signedIn={Boolean(user)} />
+          <LeaderboardCard
+            rows={leaderboard}
+            configured={firebaseReady}
+            signedIn={Boolean(user)}
+            currentUid={user?.uid}
+            currentUserName={displayNameForUser}
+          />
         </div>
       )}
 

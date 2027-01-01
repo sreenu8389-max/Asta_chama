@@ -57,37 +57,151 @@ export function OnlineStatusBanner({
   );
 }
 
+type RankingPeriod = 'LIFETIME' | 'YEAR' | 'MONTH' | 'WEEK' | 'DAY';
+
+const PERIOD_TABS: Array<{ id: RankingPeriod; label: string }> = [
+  { id: 'LIFETIME', label: 'Lifetime' },
+  { id: 'YEAR', label: 'Year' },
+  { id: 'MONTH', label: 'Month' },
+  { id: 'WEEK', label: 'Week' },
+  { id: 'DAY', label: 'Day' }
+];
+
+function getUtcPeriodKeys(now = new Date()) {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  const utcDay = new Date(Date.UTC(y, now.getUTCMonth(), now.getUTCDate()));
+  const dayNum = utcDay.getUTCDay() || 7;
+  utcDay.setUTCDate(utcDay.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utcDay.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((utcDay.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return {
+    dayKey: `${y}-${m}-${d}`,
+    weekKey: `${utcDay.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`,
+    monthKey: `${y}-${m}`,
+    yearKey: `${y}`
+  };
+}
+
+function periodWinsFor(profile: OnlineProfile, period: RankingPeriod, keys: ReturnType<typeof getUtcPeriodKeys>): number {
+  switch (period) {
+    case 'LIFETIME':
+      return profile.gamesWon || 0;
+    case 'YEAR':
+      return profile.yearKey === keys.yearKey ? profile.yearWins || 0 : 0;
+    case 'MONTH':
+      return profile.monthKey === keys.monthKey ? profile.monthWins || 0 : 0;
+    case 'WEEK':
+      return profile.weekKey === keys.weekKey ? profile.weekWins || 0 : 0;
+    case 'DAY':
+      return profile.dayKey === keys.dayKey ? profile.dayWins || 0 : 0;
+  }
+}
+
 export function LeaderboardCard({
   rows,
   configured,
-  signedIn
+  signedIn,
+  currentUid,
+  currentUserName
 }: {
   rows: OnlineProfile[];
   configured: boolean;
   signedIn: boolean;
+  currentUid?: string;
+  currentUserName?: string;
 }) {
+  const [period, setPeriod] = React.useState<RankingPeriod>('LIFETIME');
+  const keys = React.useMemo(() => getUtcPeriodKeys(), [rows]);
+
+  const sorted = React.useMemo(() => {
+    return [...rows].sort((a, b) => {
+      const diffPeriod = periodWinsFor(b, period, keys) - periodWinsFor(a, period, keys);
+      if (diffPeriod !== 0) return diffPeriod;
+      const diffWon = (b.gamesWon || 0) - (a.gamesWon || 0);
+      if (diffWon !== 0) return diffWon;
+      const diffCap = (b.totalCaptures || 0) - (a.totalCaptures || 0);
+      if (diffCap !== 0) return diffCap;
+      return (a.displayName || '').localeCompare(b.displayName || '');
+    });
+  }, [rows, period, keys]);
+
+  const topTen = sorted.slice(0, 10);
+  const myIndex = currentUid ? sorted.findIndex((p) => p.userId === currentUid) : -1;
+  const myProfile = myIndex >= 0 ? sorted[myIndex] : null;
+  const myRank = myIndex >= 0 ? myIndex + 1 : 0;
+  const isUserInTopTen = myIndex >= 0 && myIndex < 10;
+
   return (
     <div className="card">
-      <h2>Global Leaderboard</h2>
+      <div className="card-header-row">
+        <h2>Live Top 10 Leaderboard</h2>
+        {signedIn && currentUid && (
+          <span className="turn-pill">
+            Your Rank: {myRank > 0 ? `#${myRank}` : '#10+'}
+          </span>
+        )}
+      </div>
+
+      {configured && signedIn && (
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+          {PERIOD_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`btn btn-sm ${period === tab.id ? 'btn-gold' : 'btn-outline'}`}
+              onClick={() => setPeriod(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {!configured ? (
         <p className="muted-sm">Live player rankings appear automatically once online play is enabled.</p>
       ) : !signedIn ? (
-        <p className="muted-sm">Sign in with Google to view live player rankings across Android, Web, and Windows PC.</p>
-      ) : rows.length === 0 ? (
+        <p className="muted-sm">Sign in with Google to view live Top 10 player rankings across Android, Web, and Windows PC.</p>
+      ) : topTen.length === 0 ? (
         <p className="muted-sm">No public leaderboard entries yet. Finish an online match to claim #1!</p>
       ) : (
-        <ul className="score-list">
-          {rows.map((p, idx) => (
-            <li key={p.userId}>
-              <span className="rank-badge">#{idx + 1}</span>
-              <span className={`presence-dot ${p.onlineStatus === 'ONLINE' ? 'p-online' : p.onlineStatus === 'IN_GAME' ? 'p-busy' : 'p-off'}`} />
-              <span>{p.displayName}</span>
-              <span className="score-meta">
-                {p.gamesWon || 0}W · {p.gamesPlayed || 0}G
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="score-list">
+            {topTen.map((p, idx) => {
+              const isMe = Boolean(currentUid && p.userId === currentUid);
+              const wins = periodWinsFor(p, period, keys);
+              return (
+                <li key={p.userId} className={isMe ? 'active-row' : undefined}>
+                  <span className="rank-badge">#{idx + 1}</span>
+                  <span className={`presence-dot ${p.onlineStatus === 'ONLINE' ? 'p-online' : p.onlineStatus === 'IN_GAME' ? 'p-busy' : 'p-off'}`} />
+                  <span>{isMe ? `${p.displayName} (You)` : p.displayName}</span>
+                  <span className="score-meta">
+                    {wins}W · {p.gamesPlayed || 0}G
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+
+          {currentUid && !isUserInTopTen && (
+            <div style={{ marginTop: 10 }}>
+              <div className="muted-xs" style={{ marginBottom: 4, fontWeight: 700 }}>
+                Your Rank
+              </div>
+              <ul className="score-list">
+                <li className="active-row">
+                  <span className="rank-badge">{myRank > 0 ? `#${myRank}` : '10+'}</span>
+                  <span className="presence-dot p-online" />
+                  <span>{myProfile ? `${myProfile.displayName} (You)` : `${currentUserName || 'You'} (You)`}</span>
+                  <span className="score-meta">
+                    {myProfile ? `${periodWinsFor(myProfile, period, keys)}W · ${myProfile.gamesPlayed || 0}G` : 'Outside Top 10'}
+                  </span>
+                </li>
+              </ul>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -168,7 +282,7 @@ export function FriendsAndAnnouncements({
           <div className="announcement-item">
             <strong>New Year &amp; Launch Offer: 1 Month Free PRO</strong>
             <p className="muted-sm">
-              Everyone enjoys full PRO access — including Gold &amp; Silver 9×9 Pedda Asta Chamma boards, live voice chat, and match text chat — free through January 31, 2027. No card required and no auto-renewal.
+              Everyone enjoys full PRO access — including Gold &amp; Silver 9×9 Pedda Asta Chamma boards and in-match text messages — free through January 31, 2027. No card required and no auto-renewal.
             </p>
           </div>
         ) : (

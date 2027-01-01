@@ -39,6 +39,8 @@ data class RememberedPreferences(
     val team1Name: String = "Team Surya",
     val team2Name: String = "Team Chandra",
     val onlineDisplayName: String = "",
+    val onlineNameConfirmed: Boolean = false,
+    val lastFcmToken: String = "",
     val lastMatchMode: MatchMode = MatchMode.TWO_PLAYERS,
     val lastGameLevel: GameLevel = GameLevel.EASY,
     val lastDiceMode: DiceMode = DiceMode.COWRIE_SHELLS,
@@ -80,6 +82,8 @@ class PlayerPreferencesRepository(private val context: Context) {
         val TEAM_1_NAME = stringPreferencesKey("team_1_name")
         val TEAM_2_NAME = stringPreferencesKey("team_2_name")
         val ONLINE_DISPLAY_NAME = stringPreferencesKey("online_display_name")
+        val ONLINE_NAME_CONFIRMED = booleanPreferencesKey("online_name_confirmed")
+        val LAST_FCM_TOKEN = stringPreferencesKey("last_fcm_token")
         val LAST_MATCH_MODE = stringPreferencesKey("last_match_mode")
         val LAST_GAME_LEVEL = stringPreferencesKey("last_game_level")
         val LAST_DICE_MODE = stringPreferencesKey("last_dice_mode")
@@ -127,6 +131,8 @@ class PlayerPreferencesRepository(private val context: Context) {
             team1Name = prefs[Keys.TEAM_1_NAME]?.takeIf { it.isNotBlank() } ?: "Team Surya",
             team2Name = prefs[Keys.TEAM_2_NAME]?.takeIf { it.isNotBlank() } ?: "Team Chandra",
             onlineDisplayName = prefs[Keys.ONLINE_DISPLAY_NAME] ?: "",
+            onlineNameConfirmed = prefs[Keys.ONLINE_NAME_CONFIRMED] ?: false,
+            lastFcmToken = prefs[Keys.LAST_FCM_TOKEN] ?: "",
             lastMatchMode = enumValues<MatchMode>().firstOrNull { it.name == prefs[Keys.LAST_MATCH_MODE] }
                 ?: MatchMode.TWO_PLAYERS,
             lastGameLevel = enumValues<GameLevel>().firstOrNull { it.name == prefs[Keys.LAST_GAME_LEVEL] }
@@ -218,11 +224,22 @@ class PlayerPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveOnlineDisplayName(name: String) {
+    suspend fun saveOnlineDisplayName(name: String, confirmed: Boolean? = null) {
         val clean = name.trim().take(30)
         if (clean.isEmpty()) return
         context.applicationContext.jiggyDataStore.edit { prefs ->
             prefs[Keys.ONLINE_DISPLAY_NAME] = clean
+            if (confirmed != null) {
+                prefs[Keys.ONLINE_NAME_CONFIRMED] = confirmed
+            }
+        }
+    }
+
+    suspend fun saveLastFcmToken(token: String) {
+        val clean = token.trim()
+        if (clean.isEmpty()) return
+        context.applicationContext.jiggyDataStore.edit { prefs ->
+            prefs[Keys.LAST_FCM_TOKEN] = clean
         }
     }
 

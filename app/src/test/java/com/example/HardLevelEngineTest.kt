@@ -336,4 +336,42 @@ class HardLevelEngineTest {
             secondMoves.all { it.toPathIndex < JiggyEngine.HARD_RING0_SIZE }
         )
     }
+
+    @Test
+    fun hardInnerUnlock_onceOnePawnInsideRemainingPawnsEnterInnerRingInsteadOfRevolving() {
+        // Player 1 has pawn 1 already inside Ring 1 (index 35) and pawn 2 at outer Ring 0 (index 30).
+        val pieces = JiggyEngine.createInitialPieces(MatchMode.TWO_PLAYERS, GameLevel.HARD).map { p ->
+            when (p.id) {
+                "p1_pawn_1" -> p.copy(pathIndex = 35)
+                "p1_pawn_2" -> p.copy(pathIndex = 30)
+                else -> p
+            }
+        }
+        val uiState = com.example.model.JiggyUiState(
+            matchMode = MatchMode.TWO_PLAYERS,
+            gameLevel = GameLevel.HARD,
+            pieces = pieces,
+            innerUnlockedPlayers = emptySet() // Even if set were stale/empty, pawn 1 inside guarantees unlock
+        )
+        assertTrue(
+            "Having any pawn inside Ring 1 must guarantee inner ring is unlocked for all remaining pawns",
+            uiState.hasUnlockedInner(PlayerId.ONE)
+        )
+
+        val moves = JiggyEngine.computeLegalMovesForScore(
+            pieces = pieces,
+            currentTurn = PlayerId.ONE,
+            score = 3,
+            playerHasStarted = true,
+            matchMode = MatchMode.TWO_PLAYERS,
+            gameLevel = GameLevel.HARD,
+            hasUnlockedInner = uiState.hasUnlockedInner(PlayerId.ONE)
+        )
+        val pawn2Move = moves.first { it.pieceId == "p1_pawn_2" }
+        assertEquals(
+            "Second pawn at index 30 rolling 3 must enter inner Ring 1 (index 33) instead of wrapping to index 1",
+            33,
+            pawn2Move.toPathIndex
+        )
+    }
 }

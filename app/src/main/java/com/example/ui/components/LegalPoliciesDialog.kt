@@ -193,7 +193,7 @@ fun LegalPoliciesDialog(
                             heading = "2. Data Collected & Purpose",
                             body = "• Local Play: No sign-in required. Preferences, themes, and local scores stay on your device.\n" +
                                 "• Online Play (Optional Google Sign-In): Firebase Auth UID, Google display name, email address, online match statistics, friend lists, invite links, and active room state are stored securely in Google Cloud Firestore.\n" +
-                                "• Optional Live Voice Chat: If you grant Microphone permission during online play, live audio is transmitted only within your active room and is not permanently archived.\n" +
+                                "• In-Match Text Messages: Optional text messages sent during an online match are delivered only to players inside that active room.\n" +
                                 "• Subscriptions (Google Play Billing): Only your subscription entitlement and product ID are synced to unlock Premium packs and remove ads. Payment card details are processed exclusively by Google Play.\n" +
                                 "• Ads (Free Tier Only): Google AdMob uses the Android Advertising ID (AD_ID) and diagnostics to serve ads to free-tier users. Active Premium subscribers play ad-free."
                         )
